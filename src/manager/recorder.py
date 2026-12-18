@@ -8,6 +8,7 @@ from ..custom import (
     INFO,
     WARNING,
 )
+from ..tools.click_input import ClickLine, clickable_lines
 
 if TYPE_CHECKING:
     from ..tools import ColorfulConsole
@@ -91,9 +92,17 @@ class __DownloadRecorder:
         )
         if self.backup.exists():
             if (
-                self.console.input(
-                    "检测到 IDRecorder 备份文件，是否恢复最后一次备份的数据(YES/NO): ",
-                    style=WARNING,
+                clickable_lines(
+                    self.console,
+                    [
+                        ClickLine(
+                            "检测到 IDRecorder 备份文件，是否恢复最后一次备份的数据(YES/NO): ",
+                            style=WARNING,
+                        ),
+                        ClickLine(" 1. YES", value="YES", style=WARNING),
+                        ClickLine(" 2. NO", value="NO", style=WARNING),
+                    ],
+                    prompt_style=WARNING,
                 ).upper()
                 == "YES"
             ):

@@ -1,0 +1,81 @@
+name: 构建命令行点击版抖音下载器
+
+# 只手动触发：把 v5.8.1003 命令行版打成单个控制台 exe
+# （菜单/确认/设置可鼠标点选，其他原样），不发 Release，
+# 只把成品作为 artifact 上传。先给用户实测，确认后再谈发布。
+on:
+  workflow_dispatch:
+  # 新 workflow 不在默认分支上时无法手动触发，推本分支自动构建
+  push:
+    branches:
+      - console-click-v1
+
+jobs:
+  build-console-click:
+    name: 构建命令行点击版（Windows）
+    runs-on: windows-latest
+
+    env:
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: 签出存储库
+        uses: actions/checkout@v4
+
+      - name: 设置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 命令行版真正用到的库（版本照 requirements.txt）。
+      # pyperclip 是从剪贴板读 Cookie 用的，openpyxl 是存储模块用的，
+      # 都不能漏；fastapi/uvicorn/lxml/javascript 是 Web 版的，不装。
+      - name: 安装依赖项
+        run: |
+          python -m pip install --upgrade pip
+          pip install aiofiles==25.1.0 aiosqlite==0.22.1 curl-cffi==0.16.3 emoji==2.15.0 openpyxl==3.1.5 pydantic==2.13.5 pyperclip==1.11.0 rich==15.0.0
+          pip install pyinstaller pytest
+
+      - name: 跑点击输入审计测试
+        run: python -m pytest tests/test_click_input.py src/testers/test_format.py -q
+
+      # 控制台程序（--console 不是 --windowed），单文件。
+      # locale/static 照原版 cx_Freeze 的 include_files 带齐。
+      - name: 打包单文件 exe
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --console `
+            --name "抖音下载器命令行点击版v1" `
+            --icon "static/images/DouK-Downloader.ico" `
+            --add-data "static;static" `
+            --add-data "locale;locale" `
+            --collect-all curl_cffi `
+            --exclude-module fastapi `
+            --exclude-module uvicorn `
+            --exclude-module starlette `
+            --exclude-module lxml `
+            --exclude-module javascript `
+            --exclude-module textual `
+            --exclude-module PySide6 `
+            --exclude-module customtkinter `
+            --exclude-module src.cli_edition `
+            --exclude-module src.tui_edition `
+            --exclude-module src.testers `
+            --exclude-module src.application.main_gui `
+            --exclude-module src.application.browser_login `
+            --noconfirm `
+            main.py
+
+      # 冒烟：喂键盘输入启动 exe，进下载规则设置一路回车保存，
+      # 再输 q 退出。CI 里 stdin 是管道，鼠标自动退回键盘输入，
+      # 正好验证兜底路径；真鼠标点击待用户真机实测。
+      - name: 冒烟测试（键盘输入启动、进设置、退出）
+        shell: pwsh
+        run: python tests/smoke_console.py "dist/抖音下载器命令行点击版v1.exe"
+
+      - name: 上传成品
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouyinDownloader-ConsoleClick
+          path: dist/抖音下载器命令行点击版v1.exe
+          if-no-files-found: error

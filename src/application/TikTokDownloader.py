@@ -11,8 +11,10 @@ from src.custom import (
     DISCLAIMER_TEXT,
     DOCUMENTATION_URL,
     EDITION,
+    GENERAL,
     LICENCE,
     MASTER,
+    PROMPT,
     PROJECT_NAME,
     RELEASES,
     REPOSITORY,
@@ -27,7 +29,9 @@ from src.module import Cookie, MigrateFolder
 from src.record import BaseLogger, LoggerManager
 from src.tools import (
     # Browser,
+    ClickLine,
     ColorfulConsole,
+    clickable_lines,
     DownloaderError,
     RenameCompatible,
     choose,
@@ -318,10 +322,18 @@ class TikTokDownloader:
             "%95%99%E7%A8%8B.md"
         )
         if read:
-            if self.console.input(
-                _(
-                    "复制 Cookie 内容至剪贴板后，按下 Enter 键确认继续；若输入任意内容并按下 Enter 键，则取消操作："
-                )
+            if clickable_lines(
+                self.console,
+                [
+                    ClickLine(
+                        _(
+                            "复制 Cookie 内容至剪贴板后，按下 Enter 键确认继续；若输入任意内容并按下 Enter 键，则取消操作："
+                        ),
+                        style=PROMPT,
+                    ),
+                    ClickLine(_(" 1. 继续"), value="", style=PROMPT, echo="1"),
+                    ClickLine(_(" 2. 取消"), value="2", style=PROMPT),
+                ],
             ):
                 self.logger.info(_("取消写入 Cookie 操作！"))
                 return
@@ -560,7 +572,11 @@ class TikTokDownloader:
         show_current()
         self.console.print(_("问题一：图片作品多少张起，单独建文件夹并下载背景音乐？"))
         self.console.print(_("现在是 {n} 张。").format(n=threshold))
-        answer = self.console.input(_("输入数字修改，回车不改：")).strip()
+        answer = clickable_lines(
+            self.console,
+            [ClickLine(_(" 1. 不改"), value="", style=PROMPT, echo="1")],
+            prompt=_("输入数字修改，回车不改："),
+        ).strip()
         if answer:
             try:
                 value = int(answer)
@@ -571,9 +587,22 @@ class TikTokDownloader:
                 self.console.warning(_("输入不正确，这一项不改。"))
         self.console.print()
         self.console.print(_("问题二：实况作品怎么存？"))
-        self.console.print(_("  1. 单独建文件夹，下载背景音乐（推荐）"))
-        self.console.print(_("  2. 放根目录，不下载背景音乐（实况会没有声音）"))
-        pick = self.console.input(_("输入序号，回车不改：")).strip()
+        pick = clickable_lines(
+            self.console,
+            [
+                ClickLine(
+                    _("  1. 单独建文件夹，下载背景音乐（推荐）"),
+                    value="1",
+                    style=GENERAL,
+                ),
+                ClickLine(
+                    _("  2. 放根目录，不下载背景音乐（实况会没有声音）"),
+                    value="2",
+                    style=GENERAL,
+                ),
+            ],
+            prompt=_("输入序号，回车不改："),
+        ).strip()
         if pick == "1":
             live = True
         elif pick == "2":
@@ -582,9 +611,14 @@ class TikTokDownloader:
             self.console.warning(_("输入不正确，这一项不改。"))
         self.console.print()
         self.console.print(_("问题三：视频作品怎么存？"))
-        self.console.print(_("  1. 放根目录，不下载背景音乐"))
-        self.console.print(_("  2. 单独建文件夹，下载背景音乐"))
-        pick = self.console.input(_("输入序号，回车不改：")).strip()
+        pick = clickable_lines(
+            self.console,
+            [
+                ClickLine(_("  1. 放根目录，不下载背景音乐"), value="1", style=GENERAL),
+                ClickLine(_("  2. 单独建文件夹，下载背景音乐"), value="2", style=GENERAL),
+            ],
+            prompt=_("输入序号，回车不改："),
+        ).strip()
         if pick == "1":
             video_root = True
         elif pick == "2":
@@ -596,14 +630,31 @@ class TikTokDownloader:
         self.console.print(_("输入序号切换开/关，可以反复修改，回车结束。"))
         self.console.print(_("提示：标题开启后文件夹名变长，个别作品可能保存失败。"))
         while True:
-            for i, k in enumerate(folder_keys, start=1):
-                self.console.print(
-                    "  {i}. {s}：{v}".format(
-                        i=i, s=folder_names[k], v=on_off(folder_flags[k])
+            pick = clickable_lines(
+                self.console,
+                [
+                    ClickLine(
+                        "  {i}. {s}：{v}".format(
+                            i=i, s=folder_names[k], v=on_off(folder_flags[k])
+                        ),
+                        value=str(i),
+                        style=GENERAL,
                     )
-                )
-            pick = self.console.input(_("输入序号，回车结束：")).strip()
+                    for i, k in enumerate(folder_keys, start=1)
+                ]
+                + [
+                    ClickLine(
+                        "  {i}. {s}".format(i=len(folder_keys) + 1, s=_("结束")),
+                        value="",
+                        style=GENERAL,
+                        echo=str(len(folder_keys) + 1),
+                    )
+                ],
+                prompt=_("输入序号，回车结束："),
+            ).strip()
             if not pick:
+                break
+            if pick == str(len(folder_keys) + 1):
                 break
             if pick not in ("1", "2", "3", "4"):
                 self.console.warning(_("输入不正确，请重新选。"))
@@ -619,14 +670,31 @@ class TikTokDownloader:
         self.console.print(_("输入序号切换开/关，可以反复修改，回车结束。"))
         self.console.print(_("说明：文件名最后的序号始终保留，用来区分第几张图。"))
         while True:
-            for i, k in enumerate(file_keys, start=1):
-                self.console.print(
-                    "  {i}. {s}：{v}".format(
-                        i=i, s=file_names[k], v=on_off(file_flags[k])
+            pick = clickable_lines(
+                self.console,
+                [
+                    ClickLine(
+                        "  {i}. {s}：{v}".format(
+                            i=i, s=file_names[k], v=on_off(file_flags[k])
+                        ),
+                        value=str(i),
+                        style=GENERAL,
                     )
-                )
-            pick = self.console.input(_("输入序号，回车结束：")).strip()
+                    for i, k in enumerate(file_keys, start=1)
+                ]
+                + [
+                    ClickLine(
+                        "  {i}. {s}".format(i=len(file_keys) + 1, s=_("结束")),
+                        value="",
+                        style=GENERAL,
+                        echo=str(len(file_keys) + 1),
+                    )
+                ],
+                prompt=_("输入序号，回车结束："),
+            ).strip()
             if not pick:
+                break
+            if pick == str(len(file_keys) + 1):
                 break
             if pick not in ("1", "2", "3", "4", "5"):
                 self.console.warning(_("输入不正确，请重新选。"))

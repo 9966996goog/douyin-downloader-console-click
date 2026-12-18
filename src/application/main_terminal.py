@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, Union
 from pydantic import ValidationError
 
 # from ..custom import failure_handling
-from ..custom import EDITION, suspend
+from ..custom import EDITION, GENERAL, PROMPT, suspend
 from ..downloader import Downloader
 from ..extract import Extractor
 from ..interface import (
@@ -48,7 +48,7 @@ from ..models import (
 )
 from ..module import DetailTikTokExtractor, DetailTikTokUnofficial
 from ..storage import RecordManager
-from ..tools import DownloaderError, choose, safe_pop
+from ..tools import ClickLine, DownloaderError, choose, clickable_lines, safe_pop
 from ..translation import _
 
 if TYPE_CHECKING:
@@ -1080,8 +1080,23 @@ class TikTok:
             self.logger.warning(_("程序未检测到有效的 ffmpeg，不支持直播下载功能！"))
             return None
         try:
-            choice_ = self.parameter.live_qualities or self.console.input(
-                _("请选择下载清晰度(输入清晰度或者对应序号，直接回车代表不下载): "),
+            choice_ = self.parameter.live_qualities or clickable_lines(
+                self.console,
+                [
+                    ClickLine(
+                        f"{i: >2d}. {quality}", value=str(i), style=PROMPT
+                    )
+                    for i, quality in enumerate(flv_items, start=1)
+                ]
+                + [
+                    ClickLine(
+                        f"{len(flv_items) + 1: >2d}. " + _("不下载"),
+                        value="",
+                        style=PROMPT,
+                        echo=str(len(flv_items) + 1),
+                    )
+                ],
+                prompt=_("请选择下载清晰度(输入清晰度或者对应序号，直接回车代表不下载): "),
             )
             if u := flv_items.get(choice_):
                 return u, m3u8_items.get(choice_)
@@ -1486,12 +1501,22 @@ class TikTok:
         key="title",
     ) -> list[dict] | None:
         self.console.print(_("{text}列表：").format(text=_(text)))
-        for i, j in enumerate(data, start=1):
-            self.console.print(f"{i}. {j[key]}")
-        index = select or self.console.input(
-            _(
+        index = select or clickable_lines(
+            self.console,
+            [
+                ClickLine(f"{i}. {j[key]}", value=str(i), style=GENERAL)
+                for i, j in enumerate(data, start=1)
+            ]
+            + [
+                ClickLine(
+                    f"{len(data) + 1}. ALL",
+                    value="ALL",
+                    style=GENERAL,
+                )
+            ],
+            prompt=_(
                 "请输入需要下载的{item}序号(多个序号使用空格分隔，输入 ALL 下载全部{item})："
-            ).format(item=text)
+            ).format(item=text),
         )
         try:
             if not index:

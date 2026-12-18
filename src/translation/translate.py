@@ -24,6 +24,10 @@ class TranslationManager:
         self.domain = domain
         if not localedir:
             localedir = ROOT.joinpath("locale")
+            # 单文件打包时 locale 在解包临时目录里，exe 旁边没有；
+            # 旁边有就用旁边的（与原版文件夹版一致），没有再用打包内的
+            if not localedir.exists() and getattr(sys, "_MEIPASS", None):
+                localedir = Path(sys._MEIPASS).joinpath("locale")
         self.localedir = Path(localedir)
         self.current_translator = self.setup_translation(
             self.get_language_code(),

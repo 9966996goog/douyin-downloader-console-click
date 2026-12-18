@@ -2,6 +2,7 @@
 from .capture import capture_error_params, capture_error_request
 from .check_node import is_node_available
 from .choose import choose
+from .click_input import ClickLine, clickable_lines
 from .cleaner import Cleaner
 from .console import ColorfulConsole
 from .dynamic_import import load_objects_from_external_py
@@ -32,6 +33,8 @@ __all__ = [
     "capture_error_params",
     "capture_error_request",
     "choose",
+    "ClickLine",
+    "clickable_lines",
     "Cleaner",
     "ColorfulConsole",
     "CacheError",
