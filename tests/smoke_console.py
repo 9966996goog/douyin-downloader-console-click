@@ -6,6 +6,7 @@ CI 里 stdin 是管道，鼠标自动退回键盘输入，正好验证兜底路�
 用法：python tests/smoke_console.py <exe路径>
 """
 
+import os
 import subprocess
 import sys
 
@@ -20,6 +21,9 @@ def main():
         encoding="utf-8",
         errors="replace",
         timeout=120,
+        # CI 是英文代码页，不强制 UTF-8 中文输出会编码失败；
+        # 用户中文 Windows 控制台原版一直正常，这里只为冒烟
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
     )
     out = proc.stdout + proc.stderr
     print(out[-4000:])
