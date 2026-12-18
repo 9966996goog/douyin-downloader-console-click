@@ -1,37 +1,71 @@
-"""Windows CI 冒烟：喂键盘输入启动打包好的 exe。
+"""Windows CI 冒烟：在伪控制台里启动打包好的 exe 喂键盘输入。
 
 进下载规则设置一路回车保存，再输 q 退出。
-CI 里 stdin 是管道，鼠标自动退回键盘输入，正好验证兜底路径；
+用 ConPTY 而不是管道：管道下 Rich 走旧版渲染、英文代码页的
+CI 机器中文输出会编码失败，那不是真机双击打开的样子；
+伪控制台更接近用户双击打开的黑窗口。
 真鼠标点击在 CI 里测不了，待用户真机实测。
 用法：python tests/smoke_console.py <exe路径>
 """
 
-import os
-import subprocess
 import sys
+import threading
+import time
 
 
 def main():
     exe = sys.argv[1]
-    proc = subprocess.run(
-        [exe],
-        input="10\n\n\n\n\n\nq\n",
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-        # CI 是英文代码页，不强制 UTF-8 中文输出会编码失败；
-        # 用户中文 Windows 控制台原版一直正常，这里只为冒烟
-        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
-    )
-    out = proc.stdout + proc.stderr
-    print(out[-4000:])
-    assert "DouK-Downloader" in out, "没看到横幅"
-    assert "功能选项" in out, "没看到主菜单"
-    assert "下载规则" in out, "没进下载规则设置"
-    assert "已保存" in out, "设置没保存成功"
-    print("冒烟通过，退出码", proc.returncode)
+    from winpty import PtyProcess
+
+    proc = PtyProcess.spawn([exe], dimensions=(40, 120))
+    chunks = []
+
+    def reader():
+        while True:
+            try:
+                data = proc.read(4096)
+            except EOFError:
+                return
+            if not data:
+                return
+            chunks.append(data)
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+
+    def output():
+        return "".join(chunks)
+
+    def wait_for(text, timeout=60):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if text in output():
+                return True
+            if not proc.isalive():
+                return text in output()
+            time.sleep(0.2)
+        return False
+
+    try:
+        assert wait_for("DouK-Downloader"), "没看到横幅"
+        assert wait_for("功能选项"), "没看到主菜单"
+        proc.write("10\r\n")
+        assert wait_for("问题一"), "没进下载规则设置"
+        for _ in range(5):
+            proc.write("\r\n")
+            time.sleep(0.5)
+        assert wait_for("已保存"), "设置没保存成功"
+        assert wait_for("功能选项"), "保存后没回主菜单"
+        proc.write("q\r\n")
+        deadline = time.time() + 30
+        while proc.isalive() and time.time() < deadline:
+            time.sleep(0.2)
+        assert not proc.isalive(), "输 q 后没退出"
+    finally:
+        print(output()[-4000:])
+        if proc.isalive():
+            proc.terminate(force=True)
+    print("冒烟通过")
 
 
 if __name__ == "__main__":
