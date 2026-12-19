@@ -104,6 +104,10 @@ class Downloader:
         # 当前这批作品是从哪个功能下载的（如“账号作品”“收藏作品”），
         # 写下载记录时一并记下；由调用方在开下载前设置，默认空
         self.record_source: str = ""
+        # 本次运行的未完成作品：作品 ID → {id, author, title, url, reason}。
+        # 跨账号、跨页累计去重；之后真下全了就从里面移除。
+        # 保存账号页「未完成作品」入口和汇总报数都读这一份。
+        self.unfinished_works: dict[str, dict] = {}
         self.dynamic_cover: bool = params.dynamic_cover
         self.static_cover: bool = params.static_cover
         # self.cookie = params.cookie
@@ -355,6 +359,16 @@ class Downloader:
             for item in data
             if item.get("id")
         }
+        # 作品 ID →（作者昵称，标题）：没下全时进「未完成作品」
+        # 列表给用户看是谁的哪个作品，标题在 beautify 前先留原样
+        work_meta = {
+            item["id"]: (
+                str(item.get("nickname") or "").strip(),
+                str(item.get("desc") or "").strip(),
+            )
+            for item in data
+            if item.get("id")
+        }
         for item in data:
             item["desc"] = beautify_string(
                 item["desc"],
@@ -497,12 +511,23 @@ class Downloader:
         await self.downloader_chart(
             tasks, count, self.general_progress_object(), **kwargs
         )
-        await self.__record_completed_works(tasks, work_authors)
+        count.unfinished = len(
+            await self.__record_completed_works(
+                tasks,
+                work_authors,
+                work_meta,
+                tiktok=bool(kwargs.get("tiktok")),
+            )
+        )
         self.statistics_count(count)
 
     async def __record_completed_works(
-        self, tasks: list, work_authors: dict = None
-    ) -> None:
+        self,
+        tasks: list,
+        work_authors: dict = None,
+        work_meta: dict = None,
+        tiktok: bool = False,
+    ) -> list[str]:
         """整批下载结束后统一处理下载记录
 
         一个作品的全部文件（封面、动图除外）都真实存在于目标
@@ -516,6 +541,10 @@ class Downloader:
             if str(t[3]).startswith(("【封面】", "【动图】")):
                 continue
             by_work.setdefault(t[4], []).append(t[2])
+        unfinished = getattr(self, "unfinished_works", None)
+        if unfinished is None:
+            unfinished = self.unfinished_works = {}
+        batch_unfinished = []
         for work_id, paths in by_work.items():
             if all(self.file_exists_any_suffix(i) for i in paths):
                 author_uid, author_name = (work_authors or {}).get(
@@ -527,20 +556,31 @@ class Downloader:
                     author_name,
                     getattr(self, "record_source", "") or None,
                 )
+                # 之前没下全、这次下全了，从未完成列表移除
+                unfinished.pop(str(work_id), None)
             else:
                 await self.recorder.delete_id(work_id)
-                if work_id in getattr(self, "forbidden_works", set()):
-                    self.log.info(
-                        _(
-                            "作品 {id} 被平台拒绝下载（403），可能是仅朋友可见等权限限制，无法下载"
-                        ).format(id=work_id)
-                    )
-                else:
-                    self.log.info(
-                        _(
-                            "作品 {id} 未全部下载完成，不记入下载记录，下次将自动补下缺失文件"
-                        ).format(id=work_id)
-                    )
+                author, title = (work_meta or {}).get(work_id, ("", ""))
+                old = unfinished.get(str(work_id)) or {}
+                unfinished[str(work_id)] = {
+                    "id": str(work_id),
+                    "author": author or old.get("author", ""),
+                    "title": title or old.get("title", ""),
+                    "url": (
+                        f"https://www.tiktok.com/@{author}/video/{work_id}"
+                        if tiktok and author
+                        else f"https://www.douyin.com/video/{work_id}"
+                    ),
+                    "reason": (
+                        "平台拒绝"
+                        if work_id in getattr(self, "forbidden_works", set())
+                        else ""
+                    ),
+                }
+                batch_unfinished.append(str(work_id))
+        # 没下全的不再逐条只报编号：汇总后的「未完成作品」列表
+        # 带作者、标题、链接统一报，免得同一作品刷三遍
+        return batch_unfinished
 
     async def downloader_chart(
         self,
@@ -1304,6 +1344,11 @@ class Downloader:
             _("跳过实况作品 {skipped_count} 个").format(
                 skipped_count=len(count.skipped_live)
             )
+        )
+        self.log.info(
+            _("未完成作品 {unfinished_count} 个").format(
+                unfinished_count=getattr(count, "unfinished", 0)
+            ),
         )
 
     def _record_response(

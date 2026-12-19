@@ -105,6 +105,8 @@ def main():
         assert "请选择采集功能" not in output(), "还留着一层子菜单"
         assert wait_for("还没有保存账号"), "空列表没提示"
         assert wait_for("1. 粘贴链接下载"), "空列表没有粘贴入口"
+        # 没下过东西就没有未完成作品，入口不出现
+        assert "未完成作品" not in output(), "无未完成时入口不该出现"
         # 整段分享文字原样粘（前后乱码全留着）、里面没链接：
         # 报错、不保存、回列表
         proc.write("1\r")

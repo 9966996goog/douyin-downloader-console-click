@@ -1,3 +1,4 @@
+import webbrowser
 from asyncio import CancelledError, wait_for
 from datetime import date, datetime
 from pathlib import Path
@@ -245,16 +246,66 @@ class TikTok:
         time_ = time() - count.time
         self.logger.info(
             _(
-                "程序共处理 {0} 个{1}，成功 {2} 个，失败 {3} 个，耗时 {4} 分钟 {5} 秒"
+                "程序共处理 {0} 个{1}，成功 {2} 个，失败 {3} 个，"
+                "未完成作品 {4} 个，耗时 {5} 分钟 {6} 秒"
             ).format(
                 count.success + count.failed,
                 name,
                 count.success,
                 count.failed,
+                len(self._unfinished_works()),
                 int(time_ // 60),
                 int(time_ % 60),
             )
         )
+        self._print_unfinished_works()
+
+    # ---------- 未完成作品（本次运行累计，下全了自动移除） ----------
+
+    def _unfinished_works(self) -> list[dict]:
+        downloader = getattr(self, "downloader", None)
+        works = getattr(downloader, "unfinished_works", None) or {}
+        return list(works.values())
+
+    @staticmethod
+    def _unfinished_label(work: dict) -> str:
+        author = str(work.get("author") or "").strip()
+        title = str(work.get("title") or "").strip()
+        if len(title) > 40:
+            title = title[:40] + "…"
+        label = f"{author or '作品' + str(work.get('id') or '')} - {title or work.get('id') or ''}"
+        if work.get("reason"):
+            label += f"（{work['reason']}）"
+        return label
+
+    def _print_unfinished_works(self) -> None:
+        works = self._unfinished_works()
+        if not works:
+            return
+        self.logger.info(f"未完成作品（{len(works)} 个）：")
+        for index, work in enumerate(works, start=1):
+            self.logger.info(f"{index}. {self._unfinished_label(work)}")
+            self.logger.info(f"   {work.get('url') or ''}")
+
+    def _unfinished_interactive(self) -> None:
+        """点开未完成作品列表，点哪行用浏览器打开哪个作品。"""
+        while True:
+            works = self._unfinished_works()
+            if not works:
+                return
+            options = [self._unfinished_label(w) for w in works] + ["返回"]
+            select = choose("未完成作品", options, self.console)
+            if select.strip().upper() in {"", "Q"}:
+                return
+            try:
+                n = int(select) - 1
+            except ValueError:
+                return
+            if n not in range(len(works)):
+                return
+            url = works[n].get("url") or ""
+            if url:
+                webbrowser.open(url)
 
     # ---------- 保存账号（与界面点击版同一份 accounts_urls） ----------
 
@@ -490,6 +541,7 @@ class TikTok:
             sec_user_id=sec_user_id,
             tiktok=False,
         )
+        self._print_unfinished_works()
         if not str(entry.get("mark") or "").strip():
             try:
                 await self._fill_empty_marks({_account_key(url)})
@@ -654,17 +706,28 @@ class TikTok:
             if initial:
                 action, initial = initial, None
             else:
+                unfinished = self._unfinished_works()
                 if not rows:
                     self.console.info("还没有保存账号。")
-                    options = ["粘贴链接下载", "返回"]
+                    options = ["粘贴链接下载"]
+                    actions = ["paste"]
+                    if unfinished:
+                        options.append(f"未完成作品（{len(unfinished)} 个）")
+                        actions.append("unfinished")
+                    options.append("返回")
+                    actions.append("return")
                     separate = None
                 else:
                     options = [self._saved_label(row) for row in rows] + [
                         "下载全部主播",
                         "粘贴链接下载",
-                        "删除主播",
-                        "返回",
                     ]
+                    actions = [None] * len(rows) + ["all", "paste"]
+                    if unfinished:
+                        options.append(f"未完成作品（{len(unfinished)} 个）")
+                        actions.append("unfinished")
+                    options += ["删除主播", "返回"]
+                    actions += ["delete", "return"]
                     separate = (len(rows),)
                 select = choose(
                     "保存账号",
@@ -681,18 +744,15 @@ class TikTok:
                 if rows and n in range(len(rows)):
                     await self._download_saved_one(rows[n])
                     continue
-                action = {
-                    len(rows): "all",
-                    len(rows) + 1: "paste",
-                    len(rows) + 2: "delete",
-                    len(rows) + 3: "return",
-                }.get(n) if rows else {0: "paste", 1: "return"}.get(n)
+                action = actions[n] if n in range(len(actions)) else None
                 if action is None:
                     continue
             if action == "all":
                 await self._download_saved_all()
             elif action == "paste":
                 await self._paste_new_account()
+            elif action == "unfinished":
+                self._unfinished_interactive()
             elif action == "delete":
                 await self._delete_saved_interactive()
             else:

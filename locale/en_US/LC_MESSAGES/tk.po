@@ -2367,3 +2367,13 @@ msgstr "Batch Download Account Works"
 
 msgid "请粘贴链接: "
 msgstr "Paste link: "
+
+msgid "未完成作品 {unfinished_count} 个"
+msgstr "Unfinished works: {unfinished_count}"
+
+msgid ""
+"程序共处理 {0} 个{1}，成功 {2} 个，失败 {3} 个，未完成作品 {4} 个，耗时 {5} "
+"分钟 {6} 秒"
+msgstr ""
+"The program processed a total of {0} {1}, with {2} successes, {3} failures, "
+"{4} unfinished works, taking {5} minutes and {6} seconds"
