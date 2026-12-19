@@ -53,7 +53,7 @@ def make_downloader(existing=(), forbidden=()):
     dl.forbidden_works = set(forbidden)
     dl.unfinished_works = {}
     existing = {str(p) for p in existing}
-    dl.file_exists_any_suffix = lambda p: str(p) in existing
+    dl.file_exists_any_suffix = lambda p: str(p).replace("\\", "/") in existing
     return dl
 
 
