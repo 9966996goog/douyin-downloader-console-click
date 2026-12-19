@@ -4,7 +4,7 @@
 剪贴板读 Cookie 先取消、再继续（CI 剪贴板为空，会提示不是
 有效 Cookie 后回主菜单）；进下载规则设置切换一项保存；
 主菜单第 2 项直达保存账号列表（CI 共享文件夹新建、列表为空），
-粘贴认不出的链接报错回列表，返回主菜单后输 q 退出。
+粘贴整段认不出的文字、认不出的链接报错回列表，返回主菜单后输 q 退出。
 直播/合集/终端交互入口已删，冒烟断言它们不出现。
 用 ConPTY 而不是管道：管道下 Rich 走旧版渲染、英文代码页的
 CI 机器中文输出会编码失败，那不是真机双击打开的样子；
@@ -104,13 +104,23 @@ def main():
         assert wait_for("保存账号"), "没进保存账号列表"
         assert "请选择采集功能" not in output(), "还留着一层子菜单"
         assert wait_for("还没有保存账号"), "空列表没提示"
-        assert wait_for("1. 粘贴新主页链接下载"), "空列表没有粘贴入口"
-        # 粘贴认不出的链接：报错、不保存、回列表
+        assert wait_for("1. 粘贴链接下载"), "空列表没有粘贴入口"
+        # 整段分享文字原样粘（前后乱码全留着）、里面没链接：
+        # 报错、不保存、回列表
         proc.write("1\r")
-        assert wait_for("请输入账号主页链接"), "没让粘贴链接"
-        proc.write("hello\r")
-        assert wait_for("没认出这是账号主页链接"), "认不出链接没报错"
+        assert wait_for("请粘贴链接"), "没让粘贴链接"
+        proc.write(
+            "2- 长按复制此条消息，打开抖音搜索，查看TA的更多作品。 "
+            "hello 5@3.com :5pm\r"
+        )
+        assert wait_for("没认出链接"), "整段没链接没报错"
         assert wait_for("保存账号", at_least=2), "报错后没回保存账号列表"
+        # 有链接但不是主页/作品：分清阶段报错
+        proc.write("1\r")
+        assert wait_for("请粘贴链接", at_least=2), "第二次没让粘贴链接"
+        proc.write("看看这个 https://example.com/x 复制打开\r")
+        assert wait_for("没认出这是主页或作品链接"), "认不出类型没报错"
+        assert wait_for("保存账号", at_least=3), "报错后没回保存账号列表"
         # 返回主菜单，再输 q 退出
         proc.write("2\r")
         assert wait_for("功能选项", at_least=5), "没返回主菜单"

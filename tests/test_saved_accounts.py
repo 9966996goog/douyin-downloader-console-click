@@ -72,14 +72,26 @@ class FakeConsole:
 
 
 class FakeLinks:
+    """mapping: 原链接 -> 跳转后最终地址（None 表示短链没打开）。
+    没给映射的链接按原样返回，分类走真正则。"""
+
     def __init__(self, mapping=None):
         self.mapping = mapping or {}
 
-    async def run(self, text, type_):
-        for key, value in self.mapping.items():
-            if key in text:
-                return value
-        return []
+    @staticmethod
+    def extract_urls(text):
+        from src.link.requester import Requester
+
+        return Requester.extract_urls(text)
+
+    @staticmethod
+    def classify(url):
+        from src.link.extractor import Extractor
+
+        return object.__new__(Extractor).classify(url)
+
+    async def resolve_url(self, url, proxy=None):
+        return self.mapping.get(url, url)
 
 
 def make_engine(data, inputs=(), links=None):
@@ -161,7 +173,7 @@ def test_click_one_downloads_that_account(monkeypatch):
     asyncio.run(engine.account_acquisition_interactive())
     assert seen[0][0] == "保存账号"
     assert seen[0][1] == [
-        "甲", "乙", "下载全部主播", "粘贴新主页链接下载", "删除主播", "返回",
+        "甲", "乙", "下载全部主播", "粘贴链接下载", "删除主播", "返回",
     ]
     assert seen[0][2] == (2,)
     assert len(engine.dealt) == 1
@@ -186,7 +198,7 @@ def test_empty_list_paste_or_return(monkeypatch):
     choose_queue(monkeypatch, ["2"], seen)
     engine = make_engine(base_data([entry(url="")]))
     asyncio.run(engine.account_acquisition_interactive())
-    assert seen[0][1] == ["粘贴新主页链接下载", "返回"]
+    assert seen[0][1] == ["粘贴链接下载", "返回"]
     assert "还没有保存账号。" in engine.console.printed
     assert engine.dealt == []
 
@@ -245,7 +257,7 @@ def test_paste_share_text_auto_saves_and_fills_mark(monkeypatch):
     engine = make_engine(
         base_data([entry(url="")]),
         inputs=[share],
-        links=FakeLinks({"v.douyin.com": ["MS4wLjABAAAAfakeA"]}),
+        links=FakeLinks({"https://v.douyin.com/fake/": URL_A}),
     )
 
     async def handle(links, tiktok=False):
@@ -267,7 +279,7 @@ def test_paste_existing_account_dedupes_and_keeps_mark():
     engine = make_engine(
         base_data([entry(mark="原备注", url=URL_A + "?from=share")]),
         inputs=[URL_A],
-        links=FakeLinks({"douyin.com": ["MS4wLjABAAAAfakeA"]}),
+        links=FakeLinks(),
     )
 
     async def handle(links, tiktok=False):
@@ -287,7 +299,7 @@ def test_paste_unrecognized_not_saved():
     )
     asyncio.run(engine._paste_new_account())
     assert engine.settings.data["accounts_urls"] == []
-    assert any("没认出这是账号主页链接" in line
+    assert any("没认出链接" in line
                for line in engine.logger.lines)
 
 

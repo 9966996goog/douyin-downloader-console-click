@@ -524,26 +524,91 @@ class TikTok:
         except Exception:
             pass
 
+    async def _fetch_detail_author(
+        self, detail_id: str
+    ) -> tuple[str, str]:
+        """认出是作品后查作者：复用原版 Detail 接口，
+        返回 (sec_user_id, 昵称)；查不到返回 ("", "")。"""
+        try:
+            data = await wait_for(
+                Detail(self.parameter, detail_id=detail_id).run(),
+                timeout=30,
+            )
+        except CancelledError:
+            raise
+        except Exception:
+            return "", ""
+        if not isinstance(data, dict):
+            return "", ""
+        author = data.get("author") or {}
+        if not isinstance(author, dict):
+            return "", ""
+        sec_user_id = str(
+            author.get("sec_uid") or author.get("secUid") or ""
+        ).strip()
+        nickname = str(author.get("nickname") or "").strip()
+        return sec_user_id, nickname
+
     async def _paste_new_account(self) -> None:
-        """粘贴新主页链接下载：整段分享文字也能认，认出账号
-        主页就自动保存（去重），下载完自动补备注昵称。"""
-        text = self.console.input(_("请输入账号主页链接: ")).strip()
+        """粘贴链接下载：整段分享文字直接粘，前后乱码不用删。
+        主页链接直接下这个账号；作品链接先查作者，转成主页
+        保存并下这个账号的作品。多个链接逐个认、去重后下。"""
+        text = self.console.input(_("请粘贴链接: ")).strip()
         if not text or text.upper() == "Q":
             return
-        links = await self.links.run(text, "user")
-        if not links:
-            self.logger.warning(
-                "没认出这是账号主页链接，没有保存。检查一下链接再试。"
-            )
+        urls = self.links.extract_urls(text)
+        if not urls:
+            self.logger.warning("没认出链接。把分享文字整段粘过来就行。")
             return
+        users: dict[str, str] = {}  # sec_user_id -> 备注昵称（可空）
+        detail_ids: list[str] = []
+        short_failed = False
+        unrecognized = False
+        for url in urls:
+            resolved = await self.links.resolve_url(url)
+            kind, value = self.links.classify(resolved or url)
+            if kind == "user":
+                users.setdefault(value, "")
+            elif kind == "detail":
+                if value not in detail_ids:
+                    detail_ids.append(value)
+            elif resolved is None and "v.douyin.com" in url:
+                short_failed = True
+            else:
+                unrecognized = True
+        author_failed = False
+        for detail_id in detail_ids:
+            sec_user_id, nickname = await self._fetch_detail_author(
+                detail_id
+            )
+            if not sec_user_id:
+                author_failed = True
+                continue
+            self.logger.info(
+                f"认出作品，作者{f'：{nickname}' if nickname else ''}"
+            )
+            if sec_user_id not in users or nickname:
+                users[sec_user_id] = nickname or users.get(sec_user_id, "")
+        if not users:
+            if author_failed:
+                self.logger.warning("认出是作品，但没查到作者。")
+            elif short_failed:
+                self.logger.warning("短链没打开。检查网络或 Cookie 再试。")
+            elif unrecognized:
+                self.logger.warning("没认出这是主页或作品链接。")
+            return
+        if author_failed:
+            self.logger.warning("有作品没查到作者，先下认出来的。")
+        if short_failed:
+            self.logger.warning("有短链没打开，先下认出来的。")
+        links = list(users)
         try:
-            for sec_user_id in links:
-                sec_user_id = str(sec_user_id).strip()
-                if sec_user_id:
-                    self._store_saved_account(
-                        f"https://www.douyin.com/user/{sec_user_id}",
-                        auto=True,
-                    )
+            for sec_user_id, nickname in users.items():
+                self._store_saved_account(
+                    f"https://www.douyin.com/user/{sec_user_id}",
+                    mark=nickname,
+                    auto=True,
+                )
         except CancelledError:
             raise
         except Exception:
@@ -551,7 +616,7 @@ class TikTok:
         await self.__account_detail_handle(links, False)
         try:
             await self._fill_empty_marks(
-                {f"user:{str(i).strip()}" for i in links}
+                {f"user:{sec_user_id}" for sec_user_id in links}
             )
         except CancelledError:
             raise
@@ -591,12 +656,12 @@ class TikTok:
             else:
                 if not rows:
                     self.console.info("还没有保存账号。")
-                    options = ["粘贴新主页链接下载", "返回"]
+                    options = ["粘贴链接下载", "返回"]
                     separate = None
                 else:
                     options = [self._saved_label(row) for row in rows] + [
                         "下载全部主播",
-                        "粘贴新主页链接下载",
+                        "粘贴链接下载",
                         "删除主播",
                         "返回",
                     ]

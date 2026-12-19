@@ -14,19 +14,19 @@ class Extractor:
     WEB_RID = compile(r"\\\"webRid\\\":\\\"(\d+?)\\\"")
 
     account_link = compile(
-        r"\S*?https://www\.douyin\.com/user/([A-Za-z0-9_-]+)(?:\S*?\bmodal_id=(\d{19}))?"
-    )  # 账号主页链接
+        r"\S*?https?://(?:www\.|m\.)?douyin\.com/user/([A-Za-z0-9_-]+)(?:\S*?\bmodal_id=(\d{19}))?"
+    )  # 账号主页链接（短链跳过来常是无参数的这种）
     account_share = compile(
-        r"\S*?https://www\.iesdouyin\.com/share/user/(\S*?)\?\S*?"  # 账号主页分享链接
-    )
+        r"\S*?https?://(?:www\.)?iesdouyin\.com/share/user/([A-Za-z0-9_-]+)"
+    )  # 账号主页分享链接（带不带 ? 参数都认）
 
     detail_id = compile(r"\b(\d{19})\b")  # 作品 ID
     detail_link = compile(
-        r"\S*?https://www\.douyin\.com/(?:video|note|slides)/([0-9]{19})\S*?"
+        r"\S*?https?://(?:www\.|m\.)?douyin\.com/(?:video|note|slides)/([0-9]{19})\S*?"
     )  # 作品链接
     detail_share = compile(
-        r"\S*?https://www\.iesdouyin\.com/share/(?:video|note|slides)/([0-9]{19})/\S*?"
-    )  # 作品分享链接
+        r"\S*?https?://(?:www\.)?iesdouyin\.com/share/(?:video|note|slides)/([0-9]{19})\S*?"
+    )  # 作品分享链接（尾巴带不带 / 都认）
     detail_search = compile(
         r"\S*?https://www\.douyin\.com/search/\S+?modal_id=(\d{19})\S*?"
     )  # 搜索作品链接
@@ -111,6 +111,23 @@ class Extractor:
         link = self.extract_info(self.account_link, urls, 1)
         share = self.extract_info(self.account_share, urls, 1)
         return link + share
+
+    def classify(self, url: str) -> tuple[str | None, str]:
+        """认一个已解析的链接是主页还是作品：
+        ("user", sec_user_id) / ("detail", 作品ID) / (None, "")。
+        主页链接带 modal_id 时先算主页，作者就是他本人。"""
+        if ids := self.user(url):
+            return "user", ids[0]
+        if ids := self.detail(url):
+            return "detail", ids[0]
+        return None, ""
+
+    @staticmethod
+    def extract_urls(text: str) -> list[str]:
+        return Requester.extract_urls(text)
+
+    async def resolve_url(self, url: str, proxy: str = None) -> str | None:
+        return await self.requester.resolve_url(url, proxy=proxy)
 
     def mix(
         self,

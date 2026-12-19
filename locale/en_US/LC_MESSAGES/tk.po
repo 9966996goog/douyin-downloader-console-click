@@ -2364,3 +2364,6 @@ msgstr ""
 
 msgid "批量下载账号作品"
 msgstr "Batch Download Account Works"
+
+msgid "请粘贴链接: "
+msgstr "Paste link: "
