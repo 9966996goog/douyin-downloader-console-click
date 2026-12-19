@@ -718,16 +718,17 @@ class TikTok:
                     actions.append("return")
                     separate = None
                 else:
+                    # 尾部顺序（用户定）：粘贴链接下载、未完成作品、
+                    # 下载全部主播、删除主播、返回
                     options = [self._saved_label(row) for row in rows] + [
-                        "下载全部主播",
                         "粘贴链接下载",
                     ]
-                    actions = [None] * len(rows) + ["all", "paste"]
+                    actions = [None] * len(rows) + ["paste"]
                     if unfinished:
                         options.append(f"未完成作品（{len(unfinished)} 个）")
                         actions.append("unfinished")
-                    options += ["删除主播", "返回"]
-                    actions += ["delete", "return"]
+                    options += ["下载全部主播", "删除主播", "返回"]
+                    actions += ["all", "delete", "return"]
                     separate = (len(rows),)
                 select = choose(
                     "保存账号",

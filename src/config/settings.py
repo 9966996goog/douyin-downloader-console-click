@@ -215,8 +215,12 @@ class Settings:
             self.update(data)
         return data
 
-    def update(self, settings: dict | SimpleNamespace):
-        """更新配置文件"""
+    def update(self, settings: dict | SimpleNamespace, quiet: bool = False):
+        """更新配置文件；quiet 时不打「保存配置成功」
+
+        下载规则页点一项存一次，每次都打一句会刷屏，
+        那边传 quiet=True，退出时统一报一次已保存。
+        """
         with self.path.open("w", encoding=self.encode) as f:
             dump(
                 settings if isinstance(settings, dict) else vars(settings),
@@ -224,9 +228,10 @@ class Settings:
                 indent=4,
                 ensure_ascii=False,
             )
-        self.console.info(
-            _("保存配置成功！"),
-        )
+        if not quiet:
+            self.console.info(
+                _("保存配置成功！"),
+            )
 
     def __compatible_with_old_settings(
         self,

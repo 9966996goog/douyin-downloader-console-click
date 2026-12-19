@@ -1,8 +1,9 @@
 """Windows CI 冒烟：在伪控制台里启动打包好的 exe 喂键盘输入。
 
-新主菜单 8 项（手动输入 Cookie、图形界面模式已删）；
+新主菜单 7 项（手动输入 Cookie、图形界面模式、切换语言已删）；
 剪贴板读 Cookie 先取消、再继续（CI 剪贴板为空，会提示不是
-有效 Cookie 后回主菜单）；进下载规则设置切换一项保存；
+有效 Cookie 后回主菜单）；进下载规则设置一页点选切换一项、
+点返回回主菜单；
 主菜单第 2 项直达保存账号列表（CI 共享文件夹新建、列表为空），
 粘贴整段认不出的文字、认不出的链接报错回列表，返回主菜单后输 q 退出。
 直播/合集/终端交互入口已删，冒烟断言它们不出现。
@@ -58,11 +59,12 @@ def main():
     try:
         assert wait_for("DouK-Downloader"), "没看到横幅"
         assert wait_for("功能选项"), "没看到主菜单"
-        # v2 主菜单 8 项，删掉的两项不能再出现
+        # v6 主菜单 7 项，删掉的三项不能再出现
         assert wait_for("1. 从剪贴板读取 Cookie"), "主菜单第 1 项不对"
-        assert wait_for("8. 下载规则设置"), "主菜单第 8 项不对"
+        assert wait_for("7. 下载规则设置"), "主菜单第 7 项不对"
         assert "手动输入 Cookie" not in output(), "手动输入 Cookie 还在菜单里"
         assert "图形界面模式" not in output(), "图形界面模式还在菜单里"
+        assert "切换语言" not in output(), "切换语言还在菜单里"
         assert wait_for("2. 批量下载账号作品"), "主菜单第 2 项不是批量下载账号作品"
         assert "终端交互模式" not in output(), "终端交互模式还在菜单里"
         assert "获取直播拉流地址" not in output(), "直播入口还在菜单里"
@@ -82,22 +84,22 @@ def main():
         proc.write("\r")
         assert wait_for("功能选项", at_least=3), "继续后没回主菜单"
 
-        # 下载规则设置：第 8 项；问题四切换一项再结束保存
-        proc.write("8\r")
-        assert wait_for("问题一"), "没进下载规则设置"
-        proc.write("\r")          # 问题一：不改
-        time.sleep(0.5)
-        proc.write("1\r")         # 问题二：单独建文件夹
-        time.sleep(0.5)
-        proc.write("\r")          # 问题三：不改
-        time.sleep(0.5)
-        proc.write("1\r")         # 问题四：切换发布日期开/关
-        time.sleep(0.5)
-        proc.write("\r")          # 问题四：结束
-        time.sleep(0.5)
-        proc.write("\r")          # 问题五：结束
+        # 下载规则设置：第 7 项；一页点选，切换一项立即保存，
+        # 点「返回」随时回主菜单（不用答完所有问题）
+        proc.write("7\r")
+        assert wait_for("下载规则设置（点一项改一项"), "没进下载规则设置"
+        assert wait_for("13. 返回"), "规则页没有返回项"
+        assert "问题一" not in output(), "还是旧的五问顺序问答"
+        proc.write("6\r")         # 文件夹名「作品标题」关->开
+        assert wait_for("6. 作品标题：开"), "切换后页面没刷新"
+        proc.write("13\r")        # 返回
         assert wait_for("已保存"), "设置没保存成功"
-        assert wait_for("功能选项", at_least=4), "保存后没回主菜单"
+        assert wait_for("功能选项", at_least=4), "返回后没回主菜单"
+        # 再进规则页不改直接返回，也能退
+        proc.write("7\r")
+        assert wait_for("13. 返回", at_least=3), "第二次没进规则页"
+        proc.write("13\r")
+        assert wait_for("功能选项", at_least=5), "不改直接返回没回主菜单"
 
         # 主菜单第 2 项直达保存账号列表（空），没有中间子菜单
         proc.write("2\r")
@@ -125,7 +127,7 @@ def main():
         assert wait_for("保存账号", at_least=3), "报错后没回保存账号列表"
         # 返回主菜单，再输 q 退出
         proc.write("2\r")
-        assert wait_for("功能选项", at_least=5), "没返回主菜单"
+        assert wait_for("功能选项", at_least=6), "没返回主菜单"
 
         proc.write("q\r")
         deadline = time.time() + 30

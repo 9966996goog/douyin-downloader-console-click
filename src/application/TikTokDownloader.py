@@ -137,7 +137,6 @@ class TikTokDownloader:
                 self.__modify_logging,
             ),
             (_("检查程序版本更新"), self.check_update),
-            (_("切换语言"), self._switch_language),
             (
                 _("下载规则设置"),
                 self.download_rules_setting,
@@ -150,53 +149,20 @@ class TikTokDownloader:
     async def __modify_logging(self):
         await self.change_config("Logger")
 
-    async def _switch_language(
-        self,
-    ):
-        if self.option["Language"] == "zh_CN":
-            language = "en_US"
-        elif self.option["Language"] == "en_US":
-            language = "zh_CN"
-        else:
-            raise DownloaderError
-        await self._update_language(language)
-
     async def _update_language(self, language: str) -> None:
         self.option["Language"] = language
         await self.database.update_option_data("Language", language)
         self.set_language(language)
 
     async def disclaimer(self):
+        # 语言固定简体中文（主菜单已删切换语言）：旧设置里
+        # 存了英文的，打开自动切回中文；免责声明视为已阅读，
+        # 双击打开直接进入程序
+        if self.option.get("Language") != "zh_CN":
+            await self._update_language("zh_CN")
         if not self.config["Disclaimer"]:
-            # 启动时不再弹「选择语言」和「输入 YES 同意免责声明」
-            # 两个界面：语言默认简体中文，免责声明视为已阅读，
-            # 双击打开直接进入程序（主菜单里仍可手动切换语言）
-            if self.option.get("Language") != "zh_CN":
-                await self._update_language("zh_CN")
             await self.database.update_config_data("Disclaimer", 1)
         return True
-
-    async def __init_language(self):
-        languages = (
-            (
-                "简体中文",
-                "zh_CN",
-            ),
-            (
-                "English",
-                "en_US",
-            ),
-        )
-        language = choose(
-            "请选择语言(Please Select Language)",
-            [i[0] for i in languages],
-            self.console,
-        )
-        try:
-            language = languages[int(language) - 1][1]
-            await self._update_language(language)
-        except ValueError:
-            await self.__init_language()
 
     def project_info(self):
         self.console.print(
@@ -384,8 +350,11 @@ class TikTokDownloader:
             )
         else:
             keyword = self.console.input(
-                "先输入作者名字里的几个字来筛选（直接按回车 = 显示全部作者）：\n"
+                "先输入作者名字里的几个字来筛选"
+                "（直接按回车 = 显示全部作者，输 q 返回）：\n"
             ).strip()
+            if keyword.upper() == "Q":
+                return
             if keyword:
                 authors = [
                     a for a in authors if keyword in (a[1] or "")
@@ -434,14 +403,14 @@ class TikTokDownloader:
         )
 
     async def download_rules_setting(self):
-        """下载规则设置
+        """下载规则设置：一页可点列表，随时能退。
 
-        在菜单里回答四个问题即可修改下载规则，保存后立即生效：
-        问题一 图片作品多少张起单独建文件夹并下载背景音乐；
-        问题二 实况作品的存法；问题三 视频作品的存法；
-        问题四 作品文件夹名包含哪些部分（开/关）；
-        问题五 作品文件名包含哪些部分（开/关，与问题四分开）。
-        页面内所有文字统一用同一种方式输出，保证颜色一致。
+        每一项一行带当前值，点一下切换/轮换并立即保存到
+        settings.json（参数同步更新），最后一项「返回」随时
+        回主菜单，不用把所有问题答完。键盘输序号同样可用，
+        直接回车或输 q 也是返回。
+        整页 16 行（标题+3 项存法+两组开/关+返回），默认
+        30 行高的窗口里能点，不会因太高退回键盘。
         """
         data = self.settings.read()
         threshold = self.parameter.album_threshold
@@ -476,6 +445,7 @@ class TikTokDownloader:
             "title": _("作品标题"),
             "id": _("作品唯一 ID"),
         }
+        changed = False
 
         def on_off(value):
             return _("开") if value else _("关")
@@ -506,198 +476,154 @@ class TikTokDownloader:
             name = split.join(parts) if parts else samples["id"]
             return f"{name}_1"
 
-        def show_current():
-            self.console.print()
-            self.console.print(_("现在的设置："))
-            self.console.print(
-                _("图片作品：{n} 张及以上，单独建文件夹，下载背景音乐").format(
-                    n=threshold
-                )
-            )
-            self.console.print(
-                _("实况作品：{s}").format(
-                    s=_("单独建文件夹，下载背景音乐")
-                    if live
-                    else _("放根目录，不下载背景音乐")
-                )
-            )
-            self.console.print(
-                _("视频作品：{s}").format(
-                    s=_("放根目录，不下载背景音乐")
-                    if video_root
-                    else _("单独建文件夹，下载背景音乐")
-                )
-            )
-            self.console.print(_("文件夹名包含："))
+        def save():
+            # 点完立即落盘：每次重新读设置，只改规则这几项，
+            # 不覆盖 Cookie、保存账号等其他字段
+            nonlocal changed
+            fresh = self.settings.read()
+            fresh["album_threshold"] = threshold
+            fresh["live_folder_music"] = live
+            fresh["video_root_mode"] = video_root
             for k in folder_keys:
-                self.console.print(
-                    "  {s}：{v}".format(s=folder_names[k], v=on_off(folder_flags[k]))
-                )
-            self.console.print(
-                _("文件夹名示例：{s}").format(s=folder_example())
-            )
-            self.console.print(_("文件名包含："))
+                fresh[f"folder_show_{k}"] = folder_flags[k]
             for k in file_keys:
-                self.console.print(
-                    "  {s}：{v}".format(s=file_names[k], v=on_off(file_flags[k]))
-                )
-            self.console.print(
-                _("文件名示例：{s}").format(s=file_example())
-            )
-            self.console.print()
+                fresh[f"file_show_{k}"] = file_flags[k]
+            self.settings.update(fresh, quiet=True)
+            # 参数同步更新，不用等退出就生效
+            self.parameter.album_threshold = threshold
+            self.parameter.live_folder_music = live
+            self.parameter.video_root_mode = video_root
+            for k in folder_keys:
+                setattr(self.parameter, f"folder_show_{k}", folder_flags[k])
+            for k in file_keys:
+                setattr(self.parameter, f"file_show_{k}", file_flags[k])
+            changed = True
 
-        show_current()
-        self.console.print(_("问题一：图片作品多少张起，单独建文件夹并下载背景音乐？"))
-        self.console.print(_("现在是 {n} 张。").format(n=threshold))
-        answer = clickable_lines(
-            self.console,
-            [ClickLine(_(" 1. 不改"), value="", style=PROMPT, echo="1")],
-            prompt=_("输入数字修改，回车不改："),
-        ).strip()
-        if answer:
-            try:
-                value = int(answer)
-                if not 1 <= value <= 999:
-                    raise ValueError
-                threshold = value
-            except ValueError:
-                self.console.warning(_("输入不正确，这一项不改。"))
-        self.console.print()
-        self.console.print(_("问题二：实况作品怎么存？"))
-        pick = clickable_lines(
-            self.console,
-            [
+        def page_lines():
+            lines = [
                 ClickLine(
-                    _("  1. 单独建文件夹，下载背景音乐（推荐）"),
+                    _("下载规则设置（点一项改一项，改完立即保存）:"),
+                    style=PROMPT,
+                ),
+                ClickLine(
+                    _(
+                        " 1. 图片作品：{n} 张及以上单独建文件夹，"
+                        "下载背景音乐"
+                    ).format(n=threshold),
                     value="1",
                     style=GENERAL,
                 ),
                 ClickLine(
-                    _("  2. 放根目录，不下载背景音乐（实况会没有声音）"),
+                    " 2. "
+                    + _("实况作品：{s}").format(
+                        s=_("单独建文件夹，下载背景音乐")
+                        if live
+                        else _("放根目录，不下载背景音乐")
+                    ),
                     value="2",
                     style=GENERAL,
                 ),
-            ],
-            prompt=_("输入序号，回车不改："),
-        ).strip()
-        if pick == "1":
-            live = True
-        elif pick == "2":
-            live = False
-        elif pick:
-            self.console.warning(_("输入不正确，这一项不改。"))
-        self.console.print()
-        self.console.print(_("问题三：视频作品怎么存？"))
-        pick = clickable_lines(
-            self.console,
-            [
-                ClickLine(_("  1. 放根目录，不下载背景音乐"), value="1", style=GENERAL),
-                ClickLine(_("  2. 单独建文件夹，下载背景音乐"), value="2", style=GENERAL),
-            ],
-            prompt=_("输入序号，回车不改："),
-        ).strip()
-        if pick == "1":
-            video_root = True
-        elif pick == "2":
-            video_root = False
-        elif pick:
-            self.console.warning(_("输入不正确，这一项不改。"))
-        self.console.print()
-        self.console.print(_("问题四：文件夹名包含哪些部分？"))
-        self.console.print(_("输入序号切换开/关，可以反复修改，回车结束。"))
-        self.console.print(_("提示：标题开启后文件夹名变长，个别作品可能保存失败。"))
+                ClickLine(
+                    " 3. "
+                    + _("视频作品：{s}").format(
+                        s=_("放根目录，不下载背景音乐")
+                        if video_root
+                        else _("单独建文件夹，下载背景音乐")
+                    ),
+                    value="3",
+                    style=GENERAL,
+                ),
+                ClickLine(
+                    _("文件夹名包含（示例：{s}）:").format(
+                        s=folder_example()
+                    ),
+                    style=PROMPT,
+                ),
+            ]
+            number = 4
+            for k in folder_keys:
+                lines.append(
+                    ClickLine(
+                        f"{number: >2d}. {folder_names[k]}："
+                        f"{on_off(folder_flags[k])}",
+                        value=str(number),
+                        style=GENERAL,
+                    )
+                )
+                number += 1
+            lines.append(
+                ClickLine(
+                    _("文件名包含（示例：{s}）:").format(s=file_example()),
+                    style=PROMPT,
+                )
+            )
+            for k in file_keys:
+                lines.append(
+                    ClickLine(
+                        f"{number: >2d}. {file_names[k]}："
+                        f"{on_off(file_flags[k])}",
+                        value=str(number),
+                        style=GENERAL,
+                    )
+                )
+                number += 1
+            lines.append(
+                ClickLine(
+                    f"{number: >2d}. " + _("返回"),
+                    value=str(number),
+                    style=GENERAL,
+                )
+            )
+            return lines
+
+        back = str(3 + len(folder_keys) + len(file_keys) + 1)
         while True:
-            pick = clickable_lines(
-                self.console,
-                [
-                    ClickLine(
-                        "  {i}. {s}：{v}".format(
-                            i=i, s=folder_names[k], v=on_off(folder_flags[k])
-                        ),
-                        value=str(i),
-                        style=GENERAL,
-                    )
-                    for i, k in enumerate(folder_keys, start=1)
-                ]
-                + [
-                    ClickLine(
-                        "  {i}. {s}".format(i=len(folder_keys) + 1, s=_("结束")),
-                        value="",
-                        style=GENERAL,
-                        echo=str(len(folder_keys) + 1),
-                    )
-                ],
-                prompt=_("输入序号，回车结束："),
-            ).strip()
-            if not pick:
+            pick = clickable_lines(self.console, page_lines()).strip()
+            if pick in ("", "Q", "q", back):
                 break
-            if pick == str(len(folder_keys) + 1):
-                break
-            if pick not in ("1", "2", "3", "4"):
+            if pick == "1":
+                choice = choose(
+                    _("图片作品多少张起单独建文件夹（现在 {n} 张）").format(
+                        n=threshold
+                    ),
+                    [_("{n} 张").format(n=i) for i in range(1, 6)]
+                    + [_("返回")],
+                    self.console,
+                ).strip()
+                if choice in ("1", "2", "3", "4", "5"):
+                    if int(choice) != threshold:
+                        threshold = int(choice)
+                        save()
+                elif choice not in ("", "6", "Q", "q"):
+                    self.console.warning(_("输入不正确，这一项不改。"))
+                continue
+            if pick == "2":
+                live = not live
+                save()
+                continue
+            if pick == "3":
+                video_root = not video_root
+                save()
+                continue
+            try:
+                number = int(pick)
+            except ValueError:
                 self.console.warning(_("输入不正确，请重新选。"))
                 continue
-            key = folder_keys[int(pick) - 1]
-            folder_flags[key] = not folder_flags[key]
-            self.console.print(
-                _("文件夹名示例：{s}").format(s=folder_example())
-            )
-        self.console.print()
-        self.console.print(_("问题五：文件名包含哪些部分？"))
-        self.console.print(_("和问题四分开设置，互不影响。"))
-        self.console.print(_("输入序号切换开/关，可以反复修改，回车结束。"))
-        self.console.print(_("说明：文件名最后的序号始终保留，用来区分第几张图。"))
-        while True:
-            pick = clickable_lines(
-                self.console,
-                [
-                    ClickLine(
-                        "  {i}. {s}：{v}".format(
-                            i=i, s=file_names[k], v=on_off(file_flags[k])
-                        ),
-                        value=str(i),
-                        style=GENERAL,
-                    )
-                    for i, k in enumerate(file_keys, start=1)
-                ]
-                + [
-                    ClickLine(
-                        "  {i}. {s}".format(i=len(file_keys) + 1, s=_("结束")),
-                        value="",
-                        style=GENERAL,
-                        echo=str(len(file_keys) + 1),
-                    )
-                ],
-                prompt=_("输入序号，回车结束："),
-            ).strip()
-            if not pick:
-                break
-            if pick == str(len(file_keys) + 1):
-                break
-            if pick not in ("1", "2", "3", "4", "5"):
+            if 4 <= number < 4 + len(folder_keys):
+                key = folder_keys[number - 4]
+                folder_flags[key] = not folder_flags[key]
+                save()
+            elif 4 + len(folder_keys) <= number < int(back):
+                key = file_keys[number - 4 - len(folder_keys)]
+                file_flags[key] = not file_flags[key]
+                save()
+            else:
                 self.console.warning(_("输入不正确，请重新选。"))
-                continue
-            key = file_keys[int(pick) - 1]
-            file_flags[key] = not file_flags[key]
-            self.console.print(
-                _("文件名示例：{s}").format(s=file_example())
-            )
-        data["album_threshold"] = threshold
-        data["live_folder_music"] = live
-        data["video_root_mode"] = video_root
-        data["folder_show_date"] = folder_flags["date"]
-        data["folder_show_type"] = folder_flags["type"]
-        data["folder_show_title"] = folder_flags["title"]
-        data["folder_show_id"] = folder_flags["id"]
-        data["file_show_date"] = file_flags["date"]
-        data["file_show_type"] = file_flags["type"]
-        data["file_show_author"] = file_flags["author"]
-        data["file_show_title"] = file_flags["title"]
-        data["file_show_id"] = file_flags["id"]
-        self.settings.update(data)
-        await self.check_settings()
-        self.console.print()
-        self.console.print(_("已保存，立即生效。"))
-        show_current()
+        if changed:
+            # 改动点完已逐项落盘；退出时按原口径重建一次参数
+            await self.check_settings()
+            self.console.print(_("已保存，立即生效。"))
 
     async def check_settings(self, restart=True):
         if restart:

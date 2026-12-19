@@ -224,7 +224,7 @@ def choose_queue(monkeypatch, answers, seen):
 def test_unfinished_entry_opens_work_in_browser(monkeypatch):
     seen = []
     # 保存账号页点「未完成作品（1 个）」→ 点第 1 行打开 → 返回 → 返回
-    choose_queue(monkeypatch, ["4", "1", "2", "6"], seen)
+    choose_queue(monkeypatch, ["3", "1", "2", "6"], seen)
     opened = []
     monkeypatch.setattr(
         main_terminal.webbrowser, "open", lambda url: opened.append(url)
@@ -232,8 +232,8 @@ def test_unfinished_entry_opens_work_in_browser(monkeypatch):
     engine = make_engine({WORK_ID: sample_work()})
     asyncio.run(engine.account_acquisition_interactive())
     assert seen[0][1] == [
-        "甲", "下载全部主播", "粘贴链接下载",
-        "未完成作品（1 个）", "删除主播", "返回",
+        "甲", "粘贴链接下载", "未完成作品（1 个）",
+        "下载全部主播", "删除主播", "返回",
     ]
     assert seen[1][0] == "未完成作品"
     assert seen[1][1] == [f"减一狗 - {TITLE}", "返回"]
@@ -246,5 +246,5 @@ def test_no_unfinished_no_entry(monkeypatch):
     engine = make_engine()
     asyncio.run(engine.account_acquisition_interactive())
     assert seen[0][1] == [
-        "甲", "下载全部主播", "粘贴链接下载", "删除主播", "返回",
+        "甲", "粘贴链接下载", "下载全部主播", "删除主播", "返回",
     ]

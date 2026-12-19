@@ -46,7 +46,7 @@ def bg_print(console, text, style=INFO):
 
 
 def main_menu_lines():
-    """v2 主菜单 8 项（分隔线在第 2、6 项后），与 choose() 打印一致。"""
+    """v6 主菜单 7 项（分隔线在第 2、6 项后），与 choose() 打印一致。"""
     items = [
         "从剪贴板读取 Cookie (抖音)",
         "批量下载账号作品",
@@ -54,7 +54,6 @@ def main_menu_lines():
         "删除作者下载记录",
         "启用运行日志记录",
         "检查程序版本更新",
-        "切换语言",
         "下载规则设置",
     ]
     lines = [ClickLine("DouK-Downloader 功能选项:", style=PROMPT)]
@@ -165,12 +164,12 @@ def test_background_output_during_menu_print_and_wait():
             bg_print(console, "正在更新抖音参数，请稍等...")
 
     console.print = print_with_background
-    # 菜单 11 行：标题(10) 1(11) 2(12) 分隔(13) 3..6(14-17)
-    # 分隔(18) 7(19) 8(20)，光标停在 21
+    # 菜单 10 行：标题(10) 1(11) 2(12) 分隔(13) 3..6(14-17)
+    # 分隔(18) 7(19)，光标停在 20
     backend = HookBackend(
         [("press", 5, 12)],  # 点第 2 项「批量下载账号作品」
         on_read=lambda: bg_print(console, "抖音参数更新完毕！"),
-        start_row=10, end_row=21,
+        start_row=10, end_row=20,
     )
     result = clickable_lines(console, main_menu_lines(), backend=backend)
     assert result == "2"  # 坐标没被顶乱，点选仍准
@@ -188,8 +187,7 @@ def test_background_output_during_menu_print_and_wait():
         "5. 启用运行日志记录",
         "6. 检查程序版本更新",
         "=" * 32,
-        "7. 切换语言",
-        "8. 下载规则设置",
+        "7. 下载规则设置",
     ]
     # 两句绿字选完后按原顺序补打在回显之后
     assert out.index("正在更新") < out.index("抖音参数更新完毕！")
@@ -209,16 +207,16 @@ def test_cookie_flow_back_to_menu_still_clickable():
 
     # check_settings 重启后台线程，它立刻打绿字并继续更新
     backend = HookBackend(
-        [("press", 5, 20)],  # 点第 8 项「下载规则设置」
+        [("press", 5, 19)],  # 点第 7 项「下载规则设置」
         on_read=lambda: (
             bg_print(console, "正在更新抖音参数，请稍等..."),
             bg_print(console, "抖音参数更新完毕！"),
         ),
-        start_row=10, end_row=21,
+        start_row=10, end_row=20,
     )
-    assert clickable_lines(console, main_menu_lines(), backend=backend) == "8"
+    assert clickable_lines(console, main_menu_lines(), backend=backend) == "7"
     out = plain(console)
-    assert out.index("8. 下载规则设置") < out.index("正在更新")
+    assert out.index("7. 下载规则设置") < out.index("正在更新")
     assert out.index("正在更新") < out.index("抖音参数更新完毕！")
 
 
@@ -227,7 +225,7 @@ def test_keyboard_fallback_with_background_output():
     backend = HookBackend(
         [("key", "3"), ("enter",)],
         on_read=lambda: bg_print(console, "正在更新抖音参数，请稍等..."),
-        start_row=10, end_row=21,
+        start_row=10, end_row=20,
     )
     assert clickable_lines(console, main_menu_lines(), backend=backend) == "3"
     assert "正在更新抖音参数，请稍等..." in plain(console)
@@ -254,7 +252,7 @@ def test_long_menu_fallback_still_holds(monkeypatch):
 
 # ---------- v2 菜单与删除项 ----------
 
-def test_main_menu_eight_items_and_deleted_code_gone():
+def test_main_menu_seven_items_and_deleted_code_gone():
     root = Path(__file__).resolve().parent.parent
     source = (root / "src/application/TikTokDownloader.py").read_text(
         encoding="utf-8"
@@ -266,12 +264,15 @@ def test_main_menu_eight_items_and_deleted_code_gone():
     assert not (root / "src/application/main_gui.py").exists()
     # 分隔线在第 2、6 项后
     assert re.search(r"separate=\(\s*2,\s*6,\s*\)", source)
-    # 剩余 8 项顺序不变
+    # 剩余 7 项顺序不变，切换语言已删
     menu = source[source.index("__function_menu = ("):source.index("async def __modify_record")]
     order = [
         "从剪贴板读取 Cookie (抖音)", "批量下载账号作品", "作品下载记录",
         "删除作者下载记录", "运行日志记录", "检查程序版本更新",
-        "切换语言", "下载规则设置",
+        "下载规则设置",
     ]
+    assert "切换语言" not in menu
+    assert "_switch_language" not in source
+    assert "__init_language" not in source
     positions = [menu.index(item) for item in order]
     assert positions == sorted(positions)

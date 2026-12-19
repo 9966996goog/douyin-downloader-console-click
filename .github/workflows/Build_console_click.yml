@@ -37,7 +37,7 @@ jobs:
           pip install pyinstaller pytest pywinpty
 
       - name: 跑点击输入审计测试
-        run: python -m pytest tests/test_click_input.py tests/test_output_hold.py tests/test_app_paths.py tests/test_saved_accounts.py tests/test_paste_links.py tests/test_unfinished_works.py src/testers/test_format.py -q
+        run: python -m pytest tests/test_click_input.py tests/test_output_hold.py tests/test_app_paths.py tests/test_saved_accounts.py tests/test_paste_links.py tests/test_unfinished_works.py tests/test_download_rules.py src/testers/test_format.py -q
 
       # 控制台程序（--console 不是 --windowed），单文件。
       # locale/static 照原版 cx_Freeze 的 include_files 带齐。
@@ -45,7 +45,7 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --onefile --console `
-            --name "抖音下载器命令行点击版v5" `
+            --name "抖音下载器命令行点击版v6" `
             --icon "static/images/DouK-Downloader.ico" `
             --add-data "static;static" `
             --add-data "locale;locale" `
@@ -70,11 +70,11 @@ jobs:
       # 正好验证兜底路径；真鼠标点击待用户真机实测。
       - name: 冒烟测试（键盘输入启动、进设置、退出）
         shell: pwsh
-        run: python tests/smoke_console.py "dist/抖音下载器命令行点击版v5.exe"
+        run: python tests/smoke_console.py "dist/抖音下载器命令行点击版v6.exe"
 
       - name: 上传成品
         uses: actions/upload-artifact@v4
         with:
           name: DouyinDownloader-ConsoleClick
-          path: dist/抖音下载器命令行点击版v5.exe
+          path: dist/抖音下载器命令行点击版v6.exe
           if-no-files-found: error

@@ -173,7 +173,7 @@ def test_click_one_downloads_that_account(monkeypatch):
     asyncio.run(engine.account_acquisition_interactive())
     assert seen[0][0] == "保存账号"
     assert seen[0][1] == [
-        "甲", "乙", "下载全部主播", "粘贴链接下载", "删除主播", "返回",
+        "甲", "乙", "粘贴链接下载", "下载全部主播", "删除主播", "返回",
     ]
     assert seen[0][2] == (2,)
     assert len(engine.dealt) == 1
@@ -206,7 +206,7 @@ def test_empty_list_paste_or_return(monkeypatch):
 # ---------- 下载全部与停用 ----------
 
 def test_download_all_skips_disabled_and_reports(monkeypatch):
-    choose_queue(monkeypatch, ["3", "6"])  # 全部，再返回
+    choose_queue(monkeypatch, ["4", "6"])  # 全部（粘贴在前），再返回
     engine = make_engine(base_data([
         entry(mark="甲", url=URL_A),
         entry(mark="乙", url=URL_B, enable=False),
