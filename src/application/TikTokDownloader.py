@@ -10,7 +10,6 @@ from src.custom import (
     COOKIE_UPDATE_INTERVAL,
     DISCLAIMER_TEXT,
     DOCUMENTATION_URL,
-    EDITION,
     GENERAL,
     LICENCE,
     MASTER,
@@ -113,12 +112,10 @@ class TikTokDownloader:
             0: _("启用"),
         }
         self.__function_menu = (
-            (_("手动输入 Cookie (抖音)"), self.write_cookie_input),
             (_("从剪贴板读取 Cookie (抖音)"), self.write_cookie_paste),
             # (_("从浏览器读取 Cookie (抖音)"), self.browser_cookie),
             # (_("扫码登录获取 Cookie (抖音)"), self.auto_cookie),
             (_("终端交互模式"), self.complete),
-            (_("图形界面模式"), self.gui_mode),
             # (_("Web API 模式"), self.__api_object),
             # (_("Web UI 模式"), self.__web_ui_object),
             (
@@ -137,29 +134,6 @@ class TikTokDownloader:
                 self.download_rules_setting,
             ),
         )
-
-    async def disable_function(
-        self,
-        *args,
-        **kwargs,
-    ):
-        self.console.warning(
-            "该功能正在重构，未来开发完成重新开放！",
-        )
-
-    async def gui_mode(
-        self,
-        *args,
-        **kwargs,
-    ):
-        # 图形界面先在收藏版上线：程序自己的窗口，全程鼠标操作；
-        # 主版暂时仍显示重构提示
-        if EDITION != "favorite":
-            await self.disable_function()
-            return
-        from .main_gui import run_gui
-
-        await run_gui(self)
 
     async def __modify_record(self):
         await self.change_config("Record")
@@ -280,8 +254,8 @@ class TikTokDownloader:
                     [i for i, __ in self.__function_menu],
                     self.console,
                     separate=(
-                        4,
-                        8,
+                        2,
+                        6,
                     ),
                 )
             await self.compatible(mode)
@@ -312,45 +286,29 @@ class TikTokDownloader:
     async def write_cookie_paste(self):
         await self.__write_cookie(tiktok=False)
 
-    async def write_cookie_input(self):
-        await self.__write_cookie(False, False)
-
-    async def __write_cookie(self, read: bool = True, tiktok: bool = False):
+    async def __write_cookie(self, tiktok: bool = False):
         self.console.print(
             _("Cookie 获取教程：")
             + "https://github.com/JoeanAmier/TikTokDownloader/blob/master/docs/Cookie%E8%8E%B7%E5%8F%96%E6"
             "%95%99%E7%A8%8B.md"
         )
-        if read:
-            if clickable_lines(
-                self.console,
-                [
-                    ClickLine(
-                        _(
-                            "复制 Cookie 内容至剪贴板后，按下 Enter 键确认继续；若输入任意内容并按下 Enter 键，则取消操作："
-                        ),
-                        style=PROMPT,
-                    ),
-                    ClickLine(_(" 1. 继续"), value="", style=PROMPT, echo="1"),
-                    ClickLine(_(" 2. 取消"), value="2", style=PROMPT),
-                ],
-            ):
-                self.logger.info(_("取消写入 Cookie 操作！"))
-                return
-            if self.cookie.run(tiktok=tiktok):
-                await self.check_settings()
-        else:
-            if not (
-                cookie := self.console.input(
+        if clickable_lines(
+            self.console,
+            [
+                ClickLine(
                     _(
-                        "粘贴 Cookie 内容后按下 Enter 键确认继续；不输入内容按下 Enter 键则取消操作："
-                    )
-                )
-            ):
-                self.logger.info(_("取消写入 Cookie 操作！"))
-                return
-            if self.cookie.run(cookie, tiktok=tiktok):
-                await self.check_settings()
+                        "复制 Cookie 内容至剪贴板后，按下 Enter 键确认继续；若输入任意内容并按下 Enter 键，则取消操作："
+                    ),
+                    style=PROMPT,
+                ),
+                ClickLine(_(" 1. 继续"), value="", style=PROMPT, echo="1"),
+                ClickLine(_(" 2. 取消"), value="2", style=PROMPT),
+            ],
+        ):
+            self.parameter.logger.info(_("取消写入 Cookie 操作！"))
+            return
+        if self.cookie.run(tiktok=tiktok):
+            await self.check_settings()
 
     # async def auto_cookie(self):
     #     self.console.error(
@@ -750,11 +708,6 @@ class TikTokDownloader:
             False,
         )
         if await self.disclaimer():
-            if EDITION == "favorite":
-                # 收藏版：双击打开直接进图形界面，不再先过终端菜单；
-                # 关闭窗口即退出程序，全程鼠标操作
-                await self.gui_mode()
-                return
             await self.main_menu(safe_pop(self.run_command))
 
     def periodic_update_params(self):
@@ -797,7 +750,7 @@ class TikTokDownloader:
         if self.params_task is not None and self.params_task.is_alive():
             # 更新请求还卡在网络上（最长会等到 30 秒超时）：程序先
             # 退出，它的报错只写进日志文件，不再往屏幕上打红字
-            self.logger.console_muted = True
+            self.parameter.logger.console_muted = True
         if self.parameter.folder_mode:
             remove_empty_directories(self.parameter.ROOT)
             remove_empty_directories(self.parameter.root)

@@ -37,7 +37,7 @@ jobs:
           pip install pyinstaller pytest pywinpty
 
       - name: 跑点击输入审计测试
-        run: python -m pytest tests/test_click_input.py src/testers/test_format.py -q
+        run: python -m pytest tests/test_click_input.py tests/test_output_hold.py src/testers/test_format.py -q
 
       # 控制台程序（--console 不是 --windowed），单文件。
       # locale/static 照原版 cx_Freeze 的 include_files 带齐。
@@ -45,7 +45,7 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --onefile --console `
-            --name "抖音下载器命令行点击版v1" `
+            --name "抖音下载器命令行点击版v2" `
             --icon "static/images/DouK-Downloader.ico" `
             --add-data "static;static" `
             --add-data "locale;locale" `
@@ -61,21 +61,20 @@ jobs:
             --exclude-module src.cli_edition `
             --exclude-module src.tui_edition `
             --exclude-module src.testers `
-            --exclude-module src.application.main_gui `
             --exclude-module src.application.browser_login `
             --noconfirm `
             main.py
 
-      # 冒烟：喂键盘输入启动 exe，进下载规则设置一路回车保存，
+      # 冒烟：喂键盘输入启动 exe，剪贴板读 Cookie 取消/继续、进下载规则设置切换保存，
       # 再输 q 退出。CI 里 stdin 是管道，鼠标自动退回键盘输入，
       # 正好验证兜底路径；真鼠标点击待用户真机实测。
       - name: 冒烟测试（键盘输入启动、进设置、退出）
         shell: pwsh
-        run: python tests/smoke_console.py "dist/抖音下载器命令行点击版v1.exe"
+        run: python tests/smoke_console.py "dist/抖音下载器命令行点击版v2.exe"
 
       - name: 上传成品
         uses: actions/upload-artifact@v4
         with:
           name: DouyinDownloader-ConsoleClick
-          path: dist/抖音下载器命令行点击版v1.exe
+          path: dist/抖音下载器命令行点击版v2.exe
           if-no-files-found: error

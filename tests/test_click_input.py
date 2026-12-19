@@ -71,9 +71,9 @@ class FakeBackend:
 def menu_lines():
     return [
         ClickLine("DouK-Downloader 功能选项:", style=PROMPT),
-        ClickLine(" 1. 手动输入 Cookie (抖音)", value="1", style=PROMPT),
-        ClickLine(" 2. 从剪贴板读取 Cookie (抖音)", value="2", style=PROMPT),
-        ClickLine(" 3. 终端交互模式", value="3", style=PROMPT),
+        ClickLine(" 1. 从剪贴板读取 Cookie (抖音)", value="1", style=PROMPT),
+        ClickLine(" 2. 终端交互模式", value="2", style=PROMPT),
+        ClickLine(" 3. 禁用作品下载记录", value="3", style=PROMPT),
     ]
 
 
@@ -134,10 +134,10 @@ def test_hover_highlights_one_line_and_restores():
     repaints = [(t, s) for t, s, e in console.printed if e == ""]
     # 悬停 1 亮、移开恢复、悬停 2 亮、移开恢复，始终只亮一行
     assert repaints == [
-        (" 1. 手动输入 Cookie (抖音)", f"{PROMPT} reverse"),
-        (" 1. 手动输入 Cookie (抖音)", PROMPT),
-        (" 2. 从剪贴板读取 Cookie (抖音)", f"{PROMPT} reverse"),
-        (" 2. 从剪贴板读取 Cookie (抖音)", PROMPT),
+        (" 1. 从剪贴板读取 Cookie (抖音)", f"{PROMPT} reverse"),
+        (" 1. 从剪贴板读取 Cookie (抖音)", PROMPT),
+        (" 2. 终端交互模式", f"{PROMPT} reverse"),
+        (" 2. 终端交互模式", PROMPT),
     ]
 
 

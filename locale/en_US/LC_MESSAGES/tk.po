@@ -844,17 +844,9 @@ msgstr "Disable"
 msgid "启用"
 msgstr "Enable"
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:113
-msgid "手动输入 Cookie (抖音)"
-msgstr "Manually Enter Cookie (DouYin)"
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:114
 msgid "从剪贴板读取 Cookie (抖音)"
 msgstr "Extracting cookie (DouYin) from clipboard"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:117
-msgid "手动输入 Cookie (TikTok)"
-msgstr "Manually Enter Cookie (TikTok)"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:118
 msgid "从剪贴板读取 Cookie (TikTok)"

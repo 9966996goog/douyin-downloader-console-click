@@ -10,6 +10,10 @@ Windows 下走 Win32 控制台鼠标事件（ReadConsoleInput），
 旧版控制台窗口和 Windows Terminal（经 ConPTY）都能收到；
 非 Windows、输入被重定向、菜单比窗口高、行数对不上时，
 一律退回原版 console.input，绝不点错行。
+
+等待点选期间其他线程的控制台输出由 ColorfulConsole 先攒着，
+选完再补打（见 console.py 的 hold_output），后台绿字插不进
+菜单行间，点击坐标不会被顶乱。
 """
 
 import os
@@ -331,7 +335,20 @@ def clickable_lines(
 
     返回值语义与原版 console.input 完全一致。
     backend 仅供测试注入；正常调用不要传。
+
+    整个打印+等待都包在 console.hold_output() 里：后台线程
+    （如参数更新的绿字）这期间往控制台打的字先攒着，选完再
+    按原顺序、原颜色补打，不会插进菜单行间顶乱点击坐标。
+    攒字从量坐标之前就开始，坐标也不会被先一步打印的字顶偏。
     """
+    hold = getattr(console, "hold_output", None)
+    if hold is None:
+        return _clickable_lines(console, lines, prompt, prompt_style, backend)
+    with hold():
+        return _clickable_lines(console, lines, prompt, prompt_style, backend)
+
+
+def _clickable_lines(console, lines, prompt, prompt_style, backend) -> str:
     lines = list(lines)
     if backend is None:
         backend = _make_backend()

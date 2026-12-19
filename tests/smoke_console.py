@@ -1,10 +1,14 @@
 """Windows CI 冒烟：在伪控制台里启动打包好的 exe 喂键盘输入。
 
-进下载规则设置一路回车保存，再输 q 退出。
+新主菜单 8 项（手动输入 Cookie、图形界面模式已删）；
+剪贴板读 Cookie 先取消、再继续（CI 剪贴板为空，会提示不是
+有效 Cookie 后回主菜单）；进下载规则设置切换一项保存；
+输 q 退出。
 用 ConPTY 而不是管道：管道下 Rich 走旧版渲染、英文代码页的
 CI 机器中文输出会编码失败，那不是真机双击打开的样子；
 伪控制台更接近用户双击打开的黑窗口。
-真鼠标点击在 CI 里测不了，待用户真机实测。
+真鼠标点击在 CI 里测不了，待用户真机实测；后台绿字攒字
+逻辑由 tests/test_output_hold.py 覆盖。
 用法：python tests/smoke_console.py <exe路径>
 """
 
@@ -36,26 +40,59 @@ def main():
     def output():
         return "".join(chunks)
 
-    def wait_for(text, timeout=60):
+    def count(text):
+        return output().count(text)
+
+    def wait_for(text, timeout=60, at_least=1):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if text in output():
+            if count(text) >= at_least:
                 return True
             if not proc.isalive():
-                return text in output()
+                return count(text) >= at_least
             time.sleep(0.2)
         return False
 
     try:
         assert wait_for("DouK-Downloader"), "没看到横幅"
         assert wait_for("功能选项"), "没看到主菜单"
-        proc.write("10\r\n")
+        # v2 主菜单 8 项，删掉的两项不能再出现
+        assert wait_for("1. 从剪贴板读取 Cookie"), "主菜单第 1 项不对"
+        assert wait_for("8. 下载规则设置"), "主菜单第 8 项不对"
+        assert "手动输入 Cookie" not in output(), "手动输入 Cookie 还在菜单里"
+        assert "图形界面模式" not in output(), "图形界面模式还在菜单里"
+
+        # 剪贴板读 Cookie：先点取消（键盘输 2），回主菜单
+        proc.write("1\r\n")
+        assert wait_for("1. 继续"), "没进剪贴板读 Cookie 确认"
+        proc.write("2\r\n")
+        assert wait_for("功能选项", at_least=2), "取消后没回主菜单"
+
+        # 再进一次选继续：CI 剪贴板为空，提示无效后回主菜单，
+        # 写 Cookie 流程完整走通、回菜单后仍能继续操作
+        proc.write("1\r\n")
+        assert wait_for("1. 继续", at_least=2), "第二次没进确认"
+        # 键盘继续 = 直接回车（与原版一致；点「1. 继续」也是空值）
+        proc.write("\r\n")
+        assert wait_for("功能选项", at_least=3), "继续后没回主菜单"
+
+        # 下载规则设置：第 8 项；问题四切换一项再结束保存
+        proc.write("8\r\n")
         assert wait_for("问题一"), "没进下载规则设置"
-        for _ in range(5):
-            proc.write("\r\n")
-            time.sleep(0.5)
+        proc.write("\r\n")          # 问题一：不改
+        time.sleep(0.5)
+        proc.write("1\r\n")         # 问题二：单独建文件夹
+        time.sleep(0.5)
+        proc.write("\r\n")          # 问题三：不改
+        time.sleep(0.5)
+        proc.write("1\r\n")         # 问题四：切换发布日期开/关
+        time.sleep(0.5)
+        proc.write("\r\n")          # 问题四：结束
+        time.sleep(0.5)
+        proc.write("\r\n")          # 问题五：结束
         assert wait_for("已保存"), "设置没保存成功"
-        assert wait_for("功能选项"), "保存后没回主菜单"
+        assert wait_for("功能选项", at_least=4), "保存后没回主菜单"
+
         proc.write("q\r\n")
         deadline = time.time() + 30
         while proc.isalive() and time.time() < deadline:

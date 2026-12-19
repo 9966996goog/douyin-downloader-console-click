@@ -813,16 +813,8 @@ msgstr ""
 msgid "启用"
 msgstr ""
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:113
-msgid "手动输入 Cookie (抖音)"
-msgstr ""
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:114
 msgid "从剪贴板读取 Cookie (抖音)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:117
-msgid "手动输入 Cookie (TikTok)"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:118

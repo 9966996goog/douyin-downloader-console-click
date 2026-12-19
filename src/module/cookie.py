@@ -36,7 +36,12 @@ class Cookie:
     ) -> bool:
         """提取 Cookie 并写入配置文件"""
         if not cookie:
-            cookie: str = paste()
+            try:
+                cookie: str = paste()
+            except Exception:
+                # 剪贴板读不到时提示后回菜单，不要崩掉程序
+                self.console.warning(_("读取剪贴板失败！"))
+                return False
 
         if not self.validate_cookie_minimal(cookie):
             self.console.warning(_("当前内容不是有效的 Cookie 内容！"))
