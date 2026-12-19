@@ -63,37 +63,37 @@ def main():
         assert "图形界面模式" not in output(), "图形界面模式还在菜单里"
 
         # 剪贴板读 Cookie：先点取消（键盘输 2），回主菜单
-        proc.write("1\r\n")
+        proc.write("1\r")
         assert wait_for("1. 继续"), "没进剪贴板读 Cookie 确认"
-        proc.write("2\r\n")
+        proc.write("2\r")
         assert wait_for("功能选项", at_least=2), "取消后没回主菜单"
 
         # 再进一次选继续：CI 剪贴板为空，提示无效后回主菜单，
         # 写 Cookie 流程完整走通、回菜单后仍能继续操作
-        proc.write("1\r\n")
+        proc.write("1\r")
         assert wait_for("1. 继续", at_least=2), "第二次没进确认"
         # 键盘继续 = 直接回车（与原版一致；点「1. 继续」也是空值）
-        proc.write("\r\n")
+        proc.write("\r")
         assert wait_for("功能选项", at_least=3), "继续后没回主菜单"
 
         # 下载规则设置：第 8 项；问题四切换一项再结束保存
-        proc.write("8\r\n")
+        proc.write("8\r")
         assert wait_for("问题一"), "没进下载规则设置"
-        proc.write("\r\n")          # 问题一：不改
+        proc.write("\r")          # 问题一：不改
         time.sleep(0.5)
-        proc.write("1\r\n")         # 问题二：单独建文件夹
+        proc.write("1\r")         # 问题二：单独建文件夹
         time.sleep(0.5)
-        proc.write("\r\n")          # 问题三：不改
+        proc.write("\r")          # 问题三：不改
         time.sleep(0.5)
-        proc.write("1\r\n")         # 问题四：切换发布日期开/关
+        proc.write("1\r")         # 问题四：切换发布日期开/关
         time.sleep(0.5)
-        proc.write("\r\n")          # 问题四：结束
+        proc.write("\r")          # 问题四：结束
         time.sleep(0.5)
-        proc.write("\r\n")          # 问题五：结束
+        proc.write("\r")          # 问题五：结束
         assert wait_for("已保存"), "设置没保存成功"
         assert wait_for("功能选项", at_least=4), "保存后没回主菜单"
 
-        proc.write("q\r\n")
+        proc.write("q\r")
         deadline = time.time() + 30
         while proc.isalive() and time.time() < deadline:
             time.sleep(0.2)
