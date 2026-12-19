@@ -49,7 +49,7 @@ def main_menu_lines():
     """v2 主菜单 8 项（分隔线在第 2、6 项后），与 choose() 打印一致。"""
     items = [
         "从剪贴板读取 Cookie (抖音)",
-        "终端交互模式",
+        "批量下载账号作品",
         "禁用作品下载记录",
         "删除作者下载记录",
         "启用运行日志记录",
@@ -168,7 +168,7 @@ def test_background_output_during_menu_print_and_wait():
     # 菜单 11 行：标题(10) 1(11) 2(12) 分隔(13) 3..6(14-17)
     # 分隔(18) 7(19) 8(20)，光标停在 21
     backend = HookBackend(
-        [("press", 5, 12)],  # 点第 2 项「终端交互模式」
+        [("press", 5, 12)],  # 点第 2 项「批量下载账号作品」
         on_read=lambda: bg_print(console, "抖音参数更新完毕！"),
         start_row=10, end_row=21,
     )
@@ -181,7 +181,7 @@ def test_background_output_during_menu_print_and_wait():
     assert lines == [
         "DouK-Downloader 功能选项:",
         "1. 从剪贴板读取 Cookie (抖音)",
-        "2. 终端交互模式",
+        "2. 批量下载账号作品",
         "=" * 32,
         "3. 禁用作品下载记录",
         "4. 删除作者下载记录",
@@ -269,7 +269,7 @@ def test_main_menu_eight_items_and_deleted_code_gone():
     # 剩余 8 项顺序不变
     menu = source[source.index("__function_menu = ("):source.index("async def __modify_record")]
     order = [
-        "从剪贴板读取 Cookie (抖音)", "终端交互模式", "作品下载记录",
+        "从剪贴板读取 Cookie (抖音)", "批量下载账号作品", "作品下载记录",
         "删除作者下载记录", "运行日志记录", "检查程序版本更新",
         "切换语言", "下载规则设置",
     ]

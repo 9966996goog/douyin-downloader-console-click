@@ -200,17 +200,9 @@ msgstr "Batch Download Account Works (DouYin)"
 msgid "批量下载链接作品(抖音)"
 msgstr "Batch Download Works from Links (DouYin)"
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:151
-msgid "获取直播拉流地址(抖音)"
-msgstr "Get live stream pull URL (DouYin)"
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:155
 msgid "采集作品评论数据(抖音)"
 msgstr "Collect Works Comment Data (DouYin)"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:159
-msgid "批量下载合集作品(抖音)"
-msgstr "Batch Download Mix Works (DouYin)"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:163
 msgid "采集账号详细数据(抖音)"
@@ -244,14 +236,6 @@ msgstr "Batch Download Account Works (TikTok)"
 msgid "批量下载链接作品(TikTok)"
 msgstr "Batch Download Works from Links (TikTok)"
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:197
-msgid "批量下载合集作品(TikTok)"
-msgstr "Batch Download Mix Works (TikTok)"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:201
-msgid "获取直播拉流地址(TikTok)"
-msgstr "Get live stream pull URL (TikTok)"
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:211
 msgid "使用 accounts_urls 参数的账号链接(推荐)"
 msgstr "Account links using the `accounts_urls` parameter (recommended)"
@@ -271,28 +255,6 @@ msgstr "Read account links to be collected from a text file"
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:217
 msgid "使用 accounts_urls_tiktok 参数的账号链接(推荐)"
 msgstr "Account links using the `accounts_urls_tiktok` parameter (recommended)"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:224
-msgid "使用 mix_urls 参数的合集链接(推荐)"
-msgstr "Mix links using the `mix_urls` parameter (recommended)"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:225
-msgid "获取当前账号收藏合集列表"
-msgstr "Retrieve the current account's Collections Mix list"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:226
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:231
-msgid "手动输入待采集的合集/作品链接"
-msgstr "Manually enter the Mix/Works links to be collected"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:227
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:232
-msgid "从文本文档读取待采集的合集/作品链接"
-msgstr "Read the Mix/Works links to be collected from a text file"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:230
-msgid "使用 mix_urls_tiktok 参数的合集链接(推荐)"
-msgstr "Mix links using the `mix_urls_tiktok` parameter (recommended)"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:235
 msgid "使用 accounts_urls 参数的账号链接"
@@ -324,10 +286,6 @@ msgstr "Video Search"
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:269
 msgid "用户搜索数据采集"
 msgstr "User Search"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:273
-msgid "直播搜索数据采集"
-msgstr "Live Search"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:283
 #, python-brace-format
@@ -555,17 +513,9 @@ msgstr "Live"
 msgid "获取直播数据失败"
 msgstr "Failed to retrieve live stream data"
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1160
-msgid "已退出获取直播拉流地址(抖音)模式"
-msgstr "Exited Get DouYin live stream pull URL mode"
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1169
 msgid "{} 提取直播 ID 失败"
 msgstr "Failed to extract live stream ID from {}"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1183
-msgid "已退出获取直播拉流地址(TikTok)模式"
-msgstr "Exited Get TikTok live stream pull URL mode"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1199
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1216
@@ -629,19 +579,6 @@ msgstr "Works{id}_CommentData"
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1370
 msgid "采集评论数据失败"
 msgstr "Failed to collect comment data"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1425
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1436
-msgid "请选择合集链接来源"
-msgstr "Please select the Mix link source"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1429
-msgid "已退出批量下载合集作品(抖音)模式"
-msgstr "Exited Batch Download Mix Works (DouYin) mode"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1440
-msgid "已退出批量下载合集作品(TikTok)模式"
-msgstr "Exited Batch Download Mix Works (TikTok) mode"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1457
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1472
@@ -851,10 +788,6 @@ msgstr "Extracting cookie (DouYin) from clipboard"
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:118
 msgid "从剪贴板读取 Cookie (TikTok)"
 msgstr "Extracting cookie (TikTok) from clipboard"
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:120
-msgid "终端交互模式"
-msgstr "Terminal Mode"
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:121
 msgid "后台监听模式"
@@ -2428,3 +2361,6 @@ msgstr ""
 #~ msgstr ""
 #~ "Enter any character to continue processing Accounts/Mix, press Enter to "
 #~ "stop processing Accounts/Mix:"
+
+msgid "批量下载账号作品"
+msgstr "Batch Download Account Works"

@@ -72,7 +72,7 @@ def menu_lines():
     return [
         ClickLine("DouK-Downloader 功能选项:", style=PROMPT),
         ClickLine(" 1. 从剪贴板读取 Cookie (抖音)", value="1", style=PROMPT),
-        ClickLine(" 2. 终端交互模式", value="2", style=PROMPT),
+        ClickLine(" 2. 批量下载账号作品", value="2", style=PROMPT),
         ClickLine(" 3. 禁用作品下载记录", value="3", style=PROMPT),
     ]
 
@@ -136,8 +136,8 @@ def test_hover_highlights_one_line_and_restores():
     assert repaints == [
         (" 1. 从剪贴板读取 Cookie (抖音)", f"{PROMPT} reverse"),
         (" 1. 从剪贴板读取 Cookie (抖音)", PROMPT),
-        (" 2. 终端交互模式", f"{PROMPT} reverse"),
-        (" 2. 终端交互模式", PROMPT),
+        (" 2. 批量下载账号作品", f"{PROMPT} reverse"),
+        (" 2. 批量下载账号作品", PROMPT),
     ]
 
 

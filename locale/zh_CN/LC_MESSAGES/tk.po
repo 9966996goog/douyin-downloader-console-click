@@ -193,16 +193,8 @@ msgstr ""
 msgid "批量下载链接作品(抖音)"
 msgstr ""
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:151
-msgid "获取直播拉流地址(抖音)"
-msgstr ""
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:155
 msgid "采集作品评论数据(抖音)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:159
-msgid "批量下载合集作品(抖音)"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:163
@@ -237,14 +229,6 @@ msgstr ""
 msgid "批量下载链接作品(TikTok)"
 msgstr ""
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:197
-msgid "批量下载合集作品(TikTok)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:201
-msgid "获取直播拉流地址(TikTok)"
-msgstr ""
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:211
 msgid "使用 accounts_urls 参数的账号链接(推荐)"
 msgstr ""
@@ -263,28 +247,6 @@ msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:217
 msgid "使用 accounts_urls_tiktok 参数的账号链接(推荐)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:224
-msgid "使用 mix_urls 参数的合集链接(推荐)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:225
-msgid "获取当前账号收藏合集列表"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:226
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:231
-msgid "手动输入待采集的合集/作品链接"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:227
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:232
-msgid "从文本文档读取待采集的合集/作品链接"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:230
-msgid "使用 mix_urls_tiktok 参数的合集链接(推荐)"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:235
@@ -316,10 +278,6 @@ msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:269
 msgid "用户搜索数据采集"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:273
-msgid "直播搜索数据采集"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:283
@@ -533,16 +491,8 @@ msgstr ""
 msgid "获取直播数据失败"
 msgstr ""
 
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1160
-msgid "已退出获取直播拉流地址(抖音)模式"
-msgstr ""
-
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1169
 msgid "{} 提取直播 ID 失败"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1183
-msgid "已退出获取直播拉流地址(TikTok)模式"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1199
@@ -606,19 +556,6 @@ msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1370
 msgid "采集评论数据失败"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1425
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1436
-msgid "请选择合集链接来源"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1429
-msgid "已退出批量下载合集作品(抖音)模式"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1440
-msgid "已退出批量下载合集作品(TikTok)模式"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\main_terminal.py:1457
@@ -819,10 +756,6 @@ msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:118
 msgid "从剪贴板读取 Cookie (TikTok)"
-msgstr ""
-
-#: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:120
-msgid "终端交互模式"
 msgstr ""
 
 #: C:\Users\You\PycharmProjects\TikTokDownloader\src\application\TikTokDownloader.py:121
@@ -1996,3 +1929,6 @@ msgid ""
 "- **source**: 是否返回原始响应数据；可选参数，默认值：False\n"
 "- **room_id**: TikTok 直播 room_id；必需参数\n"
 msgstr ""
+
+msgid "批量下载账号作品"
+msgstr "批量下载账号作品"

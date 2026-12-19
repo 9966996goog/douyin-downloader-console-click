@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Union
 from pydantic import ValidationError
 
 # from ..custom import failure_handling
-from ..custom import EDITION, GENERAL, PROMPT, suspend
+from ..custom import EDITION, suspend
 from ..downloader import Downloader
 from ..extract import Extractor
 from ..interface import (
@@ -21,7 +21,6 @@ from ..interface import (
     # CommentTikTok,
     Collects,
     CollectsDetail,
-    CollectsMix,
     # CollectsSeries,
     CollectsMusic,
     Comment,
@@ -31,10 +30,6 @@ from ..interface import (
     Hot,
     Info,
     InfoTikTok,
-    Live,
-    LiveTikTok,
-    Mix,
-    MixTikTok,
     Reply,
     Search,
     User,
@@ -44,13 +39,12 @@ from ..link import ExtractorTikTok
 from ..manager import Cache
 from ..models import (
     GeneralSearch,
-    LiveSearch,
     UserSearch,
     VideoSearch,
 )
 from ..module import DetailTikTokExtractor, DetailTikTokUnofficial
 from ..storage import RecordManager
-from ..tools import ClickLine, DownloaderError, choose, clickable_lines, safe_pop
+from ..tools import DownloaderError, choose, safe_pop
 from ..translation import _
 
 if TYPE_CHECKING:
@@ -140,8 +134,6 @@ class TikTok:
         self.settings = parameter.settings
         self.accounts = parameter.accounts_urls
         self.accounts_tiktok = parameter.accounts_urls_tiktok
-        self.mix = parameter.mix_urls
-        self.mix_tiktok = parameter.mix_urls_tiktok
         self.owner = parameter.owner_url
         self.owner_tiktok = parameter.owner_url_tiktok
         self.running = True
@@ -153,7 +145,7 @@ class TikTok:
             "nickname" in parameter.name_format,
         )
         # 程序分两个版本（src/custom/internal.py 的 EDITION 决定）：
-        # 主版只管账号/直播/合集；收藏版只管收藏作品与收藏音乐
+        # 主版只管批量下载账号；收藏版只管收藏作品与收藏音乐
         # （收藏夹功能已按用户要求删除）。两个版本各用各的设置与
         # 下载记录，互不影响。另外四个“采集数据”的功能（评论/
         # 账号详细/搜索/热榜）已按用户要求删除，不在任何版本的
@@ -170,19 +162,11 @@ class TikTok:
                 ),
             )
         else:
-            # 主版菜单（链接作品已按用户要求删除，嫌鸡肋）
+            # 主版只剩批量下载账号（直播/合集已按用户要求删除）
             self.__function = (
                 (
                     _("批量下载账号作品(抖音)"),
                     self.account_acquisition_interactive,
-                ),
-                (
-                    _("获取直播拉流地址(抖音)"),
-                    self.live_interactive,
-                ),
-                (
-                    _("批量下载合集作品(抖音)"),
-                    self.mix_interactive,
                 ),
             )
         self.__function_account_tiktok = (
@@ -192,17 +176,6 @@ class TikTok:
             ),
             (_("手动输入待采集的账号链接"), self.account_detail_inquire_tiktok),
             (_("从文本文档读取待采集的账号链接"), self.account_detail_txt_tiktok),
-        )
-        self.__function_mix = (
-            (_("使用 mix_urls 参数的合集链接(推荐)"), self.mix_batch),
-            (_("获取当前账号收藏合集列表"), self.mix_collection),
-            (_("手动输入待采集的合集/作品链接"), self.mix_inquire),
-            (_("从文本文档读取待采集的合集/作品链接"), self.mix_txt),
-        )
-        self.__function_mix_tiktok = (
-            (_("使用 mix_urls_tiktok 参数的合集链接(推荐)"), self.mix_batch_tiktok),
-            (_("手动输入待采集的合集/作品链接"), self.mix_inquire_tiktok),
-            (_("从文本文档读取待采集的合集/作品链接"), self.mix_txt_tiktok),
         )
         self.__function_user = (
             (_("使用 accounts_urls 参数的账号链接"), self.user_batch),
@@ -241,10 +214,6 @@ class TikTok:
             (
                 _("用户搜索数据采集"),
                 self._search_interactive_user,
-            ),
-            (
-                _("直播搜索数据采集"),
-                self._search_interactive_live,
             ),
         )
 
@@ -1420,183 +1389,6 @@ class TikTok:
             return data["static_cover"]
         return ""
 
-    def _choice_live_quality(
-        self,
-        flv_items: dict,
-        m3u8_items: dict,
-    ) -> tuple | None:
-        if not self.ffmpeg:
-            self.logger.warning(_("程序未检测到有效的 ffmpeg，不支持直播下载功能！"))
-            return None
-        try:
-            choice_ = self.parameter.live_qualities or clickable_lines(
-                self.console,
-                [
-                    ClickLine(
-                        f"{i: >2d}. {quality}", value=str(i), style=PROMPT
-                    )
-                    for i, quality in enumerate(flv_items, start=1)
-                ]
-                + [
-                    ClickLine(
-                        f"{len(flv_items) + 1: >2d}. " + _("不下载"),
-                        value="",
-                        style=PROMPT,
-                        echo=str(len(flv_items) + 1),
-                    )
-                ],
-                prompt=_("请选择下载清晰度(输入清晰度或者对应序号，直接回车代表不下载): "),
-            )
-            if u := flv_items.get(choice_):
-                return u, m3u8_items.get(choice_)
-            if not 0 <= (i := int(choice_) - 1) < len(flv_items):
-                raise ValueError
-        except ValueError:
-            self.logger.info(_("未输入有效的清晰度或者序号，跳过下载！"))
-            return None
-        return list(flv_items.values())[i], list(m3u8_items.values())[i]
-
-    async def get_live_data(
-        self,
-        web_rid: str = None,
-        room_id: str = None,
-        sec_user_id: str = None,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        return await Live(
-            self.parameter,
-            cookie,
-            proxy,
-            web_rid,
-            room_id,
-            sec_user_id,
-        ).run()
-
-    async def get_live_data_tiktok(
-        self,
-        room_id: str = None,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        return await LiveTikTok(self.parameter, cookie, proxy, room_id).run()
-
-    async def live_interactive(
-        self,
-        *args,
-    ):
-        while url := self._inquire_input(_("直播")):
-            ids = await self.links.run(url, type_="live")
-            live_data = [await self.get_live_data(i) for i in ids]
-            live_data = await self.extractor.run(live_data, None, "live")
-            if not [i for i in live_data if i]:
-                self.logger.warning(_("获取直播数据失败"))
-                continue
-            download_tasks = self.show_live_info(live_data)
-            await self.downloader.run(download_tasks, type_="live")
-        self.logger.info(_("已退出获取直播拉流地址(抖音)模式"))
-
-    async def live_interactive_tiktok(
-        self,
-        *args,
-    ):
-        while url := self._inquire_input(_("直播")):
-            ids = await self.links_tiktok.run(url, type_="live")
-            if not ids:
-                self.logger.warning(_("{} 提取直播 ID 失败").format(url=url))
-                continue
-            live_data = [await self.get_live_data_tiktok(i) for i in ids]
-            if not [i for i in live_data if i]:
-                self.logger.warning(_("获取直播数据失败"))
-                continue
-            live_data = await self.extractor.run(
-                live_data,
-                None,
-                "live",
-                tiktok=True,
-            )
-            download_tasks = self.show_live_info_tiktok(live_data)
-            await self.downloader.run(download_tasks, type_="live", tiktok=True)
-        self.logger.info(_("已退出获取直播拉流地址(TikTok)模式"))
-
-    # def _generate_live_params(self, rid: bool, ids: list[list]) -> list[dict]:
-    #     if not ids:
-    #         self.console.warning(
-    #             _("提取 web_rid 或者 room_id 失败！"),
-    #         )
-    #         return []
-    #     if rid:
-    #         return [{"web_rid": id_} for id_ in ids]
-    #     else:
-    #         return [{"room_id": id_[0], "sec_user_id": id_[1]} for id_ in ids]
-
-    def show_live_info(self, data: list[dict]) -> list[tuple]:
-        download_tasks = []
-        for item in data:
-            self.console.print(_("直播标题:"), item["title"])
-            self.console.print(_("主播昵称:"), item["nickname"])
-            self.console.print(_("在线观众:"), item["user_count_str"])
-            self.console.print(_("观看次数:"), item["total_user_str"])
-            if item["status"] == 4:
-                self.console.print(_("当前直播已结束！"))
-                continue
-            self.show_live_stream_url(item, download_tasks)
-        return [i for i in download_tasks if isinstance(i, tuple)]
-
-    def show_live_info_tiktok(self, data: list[dict]) -> list[tuple]:
-        download_tasks = []
-        for item in data:
-            if item["message"]:
-                self.console.print(item["message"])
-                self.console.print(item["prompts"])
-                continue
-            self.console.print(_("直播标题:"), item["title"])
-            self.console.print(_("主播昵称:"), item["nickname"])
-            self.console.print(_("开播时间:"), item["create_time"])
-            self.console.print(_("在线观众:"), item["user_count"])
-            self.console.print(_("点赞次数:"), item["like_count"])
-            self.show_live_stream_url_tiktok(item, download_tasks)
-        return [i for i in download_tasks if isinstance(i, tuple)]
-
-    def show_live_stream_url(self, item: dict, tasks: list):
-        self.console.print(_("FLV 拉流地址: "))
-        for i, (k, v) in enumerate(item["flv_pull_url"].items(), start=1):
-            self.console.print(i, k, v)
-        self.console.print(_("M3U8 拉流地址: "))
-        for i, (k, v) in enumerate(item["hls_pull_url_map"].items(), start=1):
-            self.console.print(i, k, v)
-        if self.parameter.download:
-            tasks.append(
-                (item, *u)
-                if (
-                    u := self._choice_live_quality(
-                        item["flv_pull_url"],
-                        item["hls_pull_url_map"],
-                    )
-                )
-                else u
-            )
-
-    def show_live_stream_url_tiktok(self, item: dict, tasks: list):
-        self.console.print(_("FLV 拉流地址: "))
-        for i, (k, v) in enumerate(item["flv_pull_url"].items(), start=1):
-            self.console.print(i, k, v)
-        if self.parameter.download:
-            tasks.append(
-                (
-                    item,
-                    *u,
-                )
-                # TikTok 平台 暂无 m3u8 地址
-                if (
-                    u := self._choice_live_quality(
-                        item["flv_pull_url"],
-                        item["flv_pull_url"],
-                    )
-                )
-                else u
-            )
-
     @check_storage_format
     async def comment_interactive_tiktok(self, select="", *args, **kwargs):
         ...
@@ -1753,319 +1545,6 @@ class TikTok:
         proxy: str = None,
         source=False,
     ): ...
-
-    async def mix_interactive(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择合集链接来源"),
-            self.__function_mix,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载合集作品(抖音)模式"))
-
-    async def mix_interactive_tiktok(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择合集链接来源"),
-            self.__function_mix_tiktok,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载合集作品(TikTok)模式"))
-
-    @staticmethod
-    def _generate_mix_params(mix: bool, id_: str) -> dict:
-        return (
-            {
-                "mix_id": id_,
-            }
-            if mix
-            else {
-                "detail_id": id_,
-            }
-        )
-
-    async def mix_inquire(
-        self,
-    ):
-        while url := self._inquire_input(_("合集或作品")):
-            mix_id, ids = await self.links.run(url, type_="mix")
-            if not ids:
-                self.logger.warning(
-                    _("{url} 获取作品 ID 或合集 ID 失败").format(url=url)
-                )
-                continue
-            await self.__mix_handle(
-                mix_id,
-                ids,
-            )
-
-    async def mix_inquire_tiktok(
-        self,
-    ):
-        while url := self._inquire_input(_("合集或作品")):
-            __, ids, title = await self.links_tiktok.run(url, type_="mix")
-            if not ids:
-                self.logger.warning(_("{url} 获取合集 ID 失败").format(url=url))
-                continue
-            await self.__mix_handle(
-                True,
-                ids,
-                title,
-                True,
-            )
-
-    @check_cookie_state(tiktok=False)
-    async def mix_collection(
-        self,
-    ):
-        if id_ := await self.mix_inquire_collection():
-            await self.__mix_handle(
-                True,
-                id_,
-            )
-
-    async def mix_inquire_collection(self) -> list[str]:
-        data = await CollectsMix(self.parameter).run()
-        if not any(data):
-            return []
-        data = self.extractor.extract_mix_collect_info(data)
-        return self.input_download_index(data)
-
-    def input_download_index(self, data: list[dict]) -> list[str] | None:
-        if d := self.__input_download_index(
-            data,
-            _("收藏合集"),
-        ):
-            return [i["id"] for i in d]
-
-    def __input_download_index(
-        self,
-        data: list[dict],
-        text=_("收藏合集"),
-        select="",
-        key="title",
-    ) -> list[dict] | None:
-        self.console.print(_("{text}列表：").format(text=_(text)))
-        index = select or clickable_lines(
-            self.console,
-            [
-                ClickLine(f"{i}. {j[key]}", value=str(i), style=GENERAL)
-                for i, j in enumerate(data, start=1)
-            ]
-            + [
-                ClickLine(
-                    f"{len(data) + 1}. ALL",
-                    value="ALL",
-                    style=GENERAL,
-                )
-            ],
-            prompt=_(
-                "请输入需要下载的{item}序号(多个序号使用空格分隔，输入 ALL 下载全部{item})："
-            ).format(item=text),
-        )
-        try:
-            if not index:
-                pass
-            elif index.upper() == "ALL":
-                return data
-            elif index.upper() == "Q":
-                self.running = False
-            else:
-                index = {int(i) for i in index.split()}
-                return [j for i, j in enumerate(data, start=1) if i in index]
-        except ValueError:
-            self.console.warning(_("{text}序号输入错误！").format(text=text))
-
-    async def mix_txt(
-        self,
-    ):
-        await self._read_from_txt(
-            tiktok=False,
-            type_="mix",
-            error=_("从文本文档提取作品 ID 或合集 ID 失败"),
-            callback=self.__mix_handle,
-        )
-
-    async def mix_txt_tiktok(
-        self,
-    ):
-        await self._read_from_txt(
-            tiktok=True,
-            type_="mix",
-            error=_("从文本文档提取合集 ID 失败"),
-            callback=self.__mix_handle,
-        )
-
-        if not (url := self.txt_inquire()):
-            return
-        __, ids, title = await self.links_tiktok.run(url, type_="mix")
-        if not ids:
-            self.logger.warning()
-            return
-        await self.__mix_handle(
-            True,
-            ids,
-            title,
-            True,
-        )
-
-    async def __mix_handle(
-        self,
-        mix_id: bool,
-        ids: list[str],
-        mix_title_map: list[str] = None,
-        tiktok=False,
-    ):
-        count = SimpleNamespace(time=time(), success=0, failed=0)
-        for index, i in enumerate(ids, start=1):
-            if not await self.deal_mix_detail(
-                mix_id,
-                i,
-                index=index,
-                tiktok=tiktok,
-                mix_title=mix_title_map[index - 1] if mix_title_map else None,
-            ):
-                count.failed += 1
-                continue
-            count.success += 1
-            if index != len(ids):
-                await suspend(index, self.console)
-        self.__summarize_results(
-            count,
-            _("合集"),
-        )
-
-    async def mix_batch(
-        self,
-    ):
-        await self.__mix_batch(
-            self.mix,
-            "mix_urls",
-            False,
-        )
-
-    async def mix_batch_tiktok(
-        self,
-    ):
-        await self.__mix_batch(
-            self.mix_tiktok,
-            "mix_urls_tiktok",
-            True,
-        )
-
-    async def __mix_batch(
-        self,
-        mix: list[SimpleNamespace],
-        params_name: str,
-        tiktok: bool,
-    ):
-        count = SimpleNamespace(time=time(), success=0, failed=0)
-        for index, data in enumerate(mix, start=1):
-            mix_id, id_, title = await self._check_mix_id(
-                data.url,
-                tiktok,
-            )
-            if not id_:
-                self.logger.warning(
-                    _(
-                        "配置文件 {name} 参数的 url {url} 获取作品 ID 或合集 ID 失败，错误配置：{data}"
-                    ).format(
-                        name=params_name,
-                        url=data.url,
-                        data=vars(data),
-                    )
-                )
-                count.failed += 1
-                continue
-            if not await self.deal_mix_detail(
-                mix_id,
-                id_,
-                data.mark,
-                index,
-                tiktok=tiktok,
-                mix_title=title,
-            ):
-                count.failed += 1
-                continue
-            count.success += 1
-            if index != len(mix):
-                await suspend(index, self.console)
-        self.__summarize_results(
-            count,
-            _("合集"),
-        )
-
-    async def deal_mix_detail(
-        self,
-        mix_id: bool = None,
-        id_: str = None,
-        mark="",
-        index: int = 0,
-        api=False,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-        tiktok=False,
-        mix_title: str = "",
-        **kwargs,
-    ):
-        self.logger.info(
-            _("开始处理第 {index} 个合集").format(index=index)
-            if index
-            else _("开始处理合集")
-        )
-        mix_params = self._generate_mix_params(mix_id, id_)
-        if tiktok:
-            mix_obj = MixTikTok(
-                self.parameter,
-                cookie,
-                proxy,
-                mix_title=mix_title,
-                **mix_params,
-                **kwargs,
-            )
-        else:
-            mix_obj = Mix(
-                self.parameter,
-                cookie,
-                proxy,
-                **mix_params,
-                **kwargs,
-            )
-        if any(mix_data := await mix_obj.run()):
-            return (
-                mix_data
-                if source
-                else await self._batch_process_detail(
-                    mix_data,
-                    mode="mix",
-                    mix_id=mix_obj.mix_id,
-                    mix_title=mix_obj.mix_title,
-                    mark=mark,
-                    api=api,
-                    tiktok=tiktok,
-                )
-            )
-        self.logger.warning(_("采集合集作品数据失败"))
-
-    async def _check_mix_id(
-        self,
-        url: str,
-        tiktok: bool,
-    ) -> tuple[bool, str, str]:
-        match tiktok:
-            case True:
-                _, ids, title = await self.links_tiktok.run(url, type_="mix")
-                return (True, ids[0], title[0]) if len(ids) > 0 else (None, "", "")
-            case False:
-                mix_id, ids = await self.links.run(url, type_="mix")
-                return (mix_id, ids[0], "") if len(ids) > 0 else (mix_id, "", "")
-            case _:
-                raise DownloaderError
 
     async def user_batch(
         self,
@@ -2248,11 +1727,6 @@ class TikTok:
                         douyin_user_fans=douyin_user_fans,
                         douyin_user_type=douyin_user_type,
                     )
-                case 3:
-                    return LiveSearch(
-                        keyword=keyword,
-                        pages=pages,
-                    )
                 case _:
                     raise DownloaderError
         except ValidationError as e:
@@ -2290,11 +1764,6 @@ class TikTok:
     async def _search_interactive_user(self):
         await self._search_interactive_general(
             2,
-        )
-
-    async def _search_interactive_live(self):
-        await self._search_interactive_general(
-            3,
         )
 
     @staticmethod
@@ -2335,10 +1804,6 @@ class TikTok:
                         Search.douyin_user_fans_help[model.douyin_user_fans],
                         Search.douyin_user_type_help[model.douyin_user_type],
                     ]
-                )
-            case 3:
-                name.append(
-                    model.keyword,
                 )
         return "_".join(name)
 
@@ -2665,6 +2130,11 @@ class TikTok:
 
     async def run(self, run_command: list):
         self.run_command = run_command
+        if len(self.__function) == 1:
+            # 主版只剩批量下载账号：直接进保存账号列表，
+            # 不再留一层只有一个选项的子菜单
+            await self.__function[0][1](safe_pop(self.run_command))
+            return
         while self.running:
             if not (select := safe_pop(self.run_command)):
                 select = choose(

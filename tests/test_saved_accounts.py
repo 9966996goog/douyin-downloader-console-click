@@ -345,3 +345,26 @@ def test_database_locked_plain_message(tmp_path):
     asyncio.run(database.close())
     holder.rollback()
     holder.close()
+
+
+def test_live_and_mix_entries_removed():
+    """直播/合集连入口带交互代码删掉，主菜单直达保存账号。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    terminal = (root / "src/application/main_terminal.py").read_text(
+        encoding="utf-8"
+    )
+    app = (root / "src/application/TikTokDownloader.py").read_text(
+        encoding="utf-8"
+    )
+    for gone in (
+        "live_interactive", "mix_interactive", "deal_mix_detail",
+        "get_live_data", "show_live", "获取直播拉流地址",
+        "批量下载合集作品", "请选择合集链接来源",
+    ):
+        assert gone not in terminal, gone
+    assert "终端交互模式" not in app
+    assert '(_("批量下载账号作品"), self.complete)' in app
+    assert not hasattr(TikTok, "live_interactive")
+    assert not hasattr(TikTok, "mix_interactive")

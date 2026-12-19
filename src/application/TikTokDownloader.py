@@ -124,7 +124,7 @@ class TikTokDownloader:
             (_("从剪贴板读取 Cookie (抖音)"), self.write_cookie_paste),
             # (_("从浏览器读取 Cookie (抖音)"), self.browser_cookie),
             # (_("扫码登录获取 Cookie (抖音)"), self.auto_cookie),
-            (_("终端交互模式"), self.complete),
+            (_("批量下载账号作品"), self.complete),
             # (_("Web API 模式"), self.__api_object),
             # (_("Web UI 模式"), self.__web_ui_object),
             (
@@ -278,13 +278,16 @@ class TikTokDownloader:
             mode = None
 
     async def complete(self):
-        """终端交互模式"""
+        """批量下载账号作品：直接进保存账号列表点选。"""
         example = TikTok(
             self.parameter,
             self.database,
         )
+        example.run_command = self.run_command
         try:
-            await example.run(self.run_command)
+            await example.account_acquisition_interactive(
+                safe_pop(self.run_command)
+            )
             self.running = example.running
         except KeyboardInterrupt:
             self.running = False
