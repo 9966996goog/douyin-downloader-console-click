@@ -24,6 +24,7 @@ from src.custom import (
     VOLUME,
 )
 from src.manager import Database, DownloadRecorder
+from src.manager.database import is_database_locked
 from src.module import Cookie, MigrateFolder
 from src.record import BaseLogger, LoggerManager
 from src.tools import (
@@ -94,8 +95,16 @@ class TikTokDownloader:
         switch_language(language)
 
     async def __aenter__(self):
-        await self.database.__aenter__()
-        await self.read_config()
+        try:
+            await self.database.__aenter__()
+            await self.read_config()
+        except Exception as error:
+            if not is_database_locked(error):
+                raise
+            self.console.error(
+                "下载记录正被另一个程序占用，先关掉界面版再打开。"
+            )
+            raise SystemExit(1) from None
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -258,7 +267,14 @@ class TikTokDownloader:
                         6,
                     ),
                 )
-            await self.compatible(mode)
+            try:
+                await self.compatible(mode)
+            except Exception as error:
+                if not is_database_locked(error):
+                    raise
+                self.console.error(
+                    "下载记录正被另一个程序占用，先关掉界面版再试。"
+                )
             mode = None
 
     async def complete(self):

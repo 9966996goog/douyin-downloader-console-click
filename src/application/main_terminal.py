@@ -1,6 +1,8 @@
+from asyncio import CancelledError, wait_for
 from datetime import date, datetime
 from pathlib import Path
 from platform import system
+from re import compile as re_compile
 from time import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Union
@@ -60,6 +62,18 @@ if TYPE_CHECKING:
 __all__ = [
     "TikTok",
 ]
+
+_USER_ID_RE = re_compile(r"/user/([A-Za-z0-9_\-]+)")
+
+
+def _account_key(url: str) -> str:
+    """判重用的键：主页链接里的账号 ID 优先（带不带参数、
+    末尾斜杠都算同一个账号），没有 ID 就用链接本身。
+    与界面点击版同一口径，两边存的账号互认。"""
+    match = _USER_ID_RE.search(url or "")
+    if match:
+        return f"user:{match.group(1)}"
+    return (url or "").strip().rstrip("/").lower()
 
 
 def check_storage_format(function):
@@ -171,11 +185,6 @@ class TikTok:
                     self.mix_interactive,
                 ),
             )
-        self.__function_account = (
-            (_("使用 accounts_urls 参数的账号链接(推荐)"), self.account_detail_batch),
-            (_("手动输入待采集的账号链接"), self.account_detail_inquire),
-            (_("从文本文档读取待采集的账号链接"), self.account_detail_txt),
-        )
         self.__function_account_tiktok = (
             (
                 _("使用 accounts_urls_tiktok 参数的账号链接(推荐)"),
@@ -278,15 +287,382 @@ class TikTok:
             )
         )
 
+    # ---------- 保存账号（与界面点击版同一份 accounts_urls） ----------
+
+    @staticmethod
+    def _saved_label(row: dict) -> str:
+        label = row["mark"] or row["url"]
+        return label if row["enable"] else f"{label}（停用）"
+
+    def list_saved_accounts(self) -> list[dict]:
+        """列出设置文件里已保存的账号，口径与界面版一致：
+        默认那条空链接不算，备注/链接/启用状态原样读。"""
+        data = self.settings.read()
+        rows = []
+        for index, item in enumerate(data.get("accounts_urls") or []):
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            if not url:
+                continue
+            rows.append(
+                {
+                    "mark": str(item.get("mark") or "").strip(),
+                    "url": url,
+                    "enable": bool(item.get("enable", True)),
+                    "index": index,
+                }
+            )
+        return rows
+
+    def _sync_saved_accounts(self) -> None:
+        """保存列表改完马上同步到引擎：只同步启用的，
+        条目其他字段原样带上，不重读全部设置。"""
+        data = self.settings.read()
+        synced = []
+        for item in data.get("accounts_urls") or []:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            if not url or not item.get("enable", True):
+                continue
+            entry = dict(item)
+            entry["url"] = url
+            entry["mark"] = str(item.get("mark") or "")
+            # 旧保存账号 tab 可能是空的，按默认 post 同步，
+            # 不让原版校验每次下载都报 tab 设置错误
+            entry["tab"] = str(item.get("tab") or "").strip() or "post"
+            entry.setdefault("earliest", "")
+            entry.setdefault("latest", "")
+            entry["enable"] = True
+            synced.append(SimpleNamespace(**entry))
+        self.accounts = synced
+        if getattr(self, "parameter", None) is not None:
+            self.parameter.accounts_urls = synced
+
+    def _find_saved_entry(self, data: dict, row: dict):
+        """按原位置找条目，位置对不上再按账号键找。"""
+        accounts = data.get("accounts_urls") or []
+        index = row.get("index")
+        if isinstance(index, int) and 0 <= index < len(accounts):
+            item = accounts[index]
+            if isinstance(item, dict) and _account_key(
+                str(item.get("url") or "")
+            ) == _account_key(row["url"]):
+                return item
+        for item in accounts:
+            if isinstance(item, dict) and _account_key(
+                str(item.get("url") or "")
+            ) == _account_key(row["url"]):
+                return item
+        return None
+
+    def _store_saved_account(
+        self, url: str, mark: str = "", auto: bool = False
+    ) -> None:
+        """存一个主播，格式与界面版完全一致；同一主播去重成
+        一份，已有备注绝不覆盖，其他设置字段原样保留。"""
+        data = self.settings.read()
+        accounts = [
+            item
+            for item in (data.get("accounts_urls") or [])
+            if isinstance(item, dict) and str(item.get("url") or "").strip()
+        ]
+        key = _account_key(url)
+        for item in accounts:
+            if _account_key(str(item.get("url") or "")) == key:
+                changed = False
+                if not str(item.get("tab") or "").strip():
+                    item["tab"] = "post"
+                    changed = True
+                mark_filled = bool(
+                    (mark or "").strip()
+                    and not str(item.get("mark") or "").strip()
+                )
+                if mark_filled:
+                    item["mark"] = mark.strip()
+                    changed = True
+                if changed:
+                    data["accounts_urls"] = accounts
+                    self.settings.update(data)
+                    self._sync_saved_accounts()
+                if mark_filled:
+                    self.logger.info(f"已保存主播：{mark.strip()}")
+                else:
+                    name = str(item.get("mark") or "").strip()
+                    self.logger.info(
+                        f"已保存过{f'：{name}' if name else ''}。"
+                    )
+                return
+        accounts.append(
+            {
+                "mark": (mark or "").strip(),
+                "url": url,
+                "tab": "post",
+                "earliest": "",
+                "latest": "",
+                "enable": True,
+            }
+        )
+        data["accounts_urls"] = accounts
+        self.settings.update(data)
+        self._sync_saved_accounts()
+        name = (mark or "").strip()
+        self.logger.info(f"已保存主播{f'：{name}' if name else ''}。")
+
+    def _delete_saved_account(self, row: dict) -> bool:
+        data = self.settings.read()
+        accounts = data.get("accounts_urls") or []
+        entry = self._find_saved_entry(data, row)
+        if entry is None:
+            self.logger.info("这个账号已经不在保存列表里了。")
+            return False
+        kept = [item for item in accounts if item is not entry]
+        data["accounts_urls"] = kept
+        self.settings.update(data)
+        self._sync_saved_accounts()
+        name = str(entry.get("mark") or "").strip()
+        self.logger.info(
+            f"已删除保存的账号{f'「{name}」' if name else ''}。"
+        )
+        return True
+
+    async def _fetch_nickname(self, sec_user_id: str) -> str:
+        """用原版账号信息接口拿主播昵称；拿不到返回空，不报错。"""
+        sec_user_id = (sec_user_id or "").strip()
+        if not sec_user_id:
+            return ""
+        try:
+            info = await wait_for(
+                self.get_user_info_data(False, sec_user_id=sec_user_id),
+                timeout=15,
+            )
+        except CancelledError:
+            raise
+        except Exception:
+            return ""
+        if isinstance(info, dict):
+            return str(info.get("nickname") or "").strip()
+        return ""
+
+    async def _fill_empty_marks(self, only_keys=None) -> None:
+        """给备注为空的已保存账号补主播昵称（下载完再补）。
+
+        已有备注绝不覆盖，拿不到昵称就空着，不报错；
+        几个账号一起补时只写一次设置、只同步一次。
+        """
+        targets = [
+            row
+            for row in self.list_saved_accounts()
+            if row["enable"]
+            and not row["mark"]
+            and (only_keys is None or _account_key(row["url"]) in only_keys)
+        ]
+        if not targets:
+            return
+        nicknames = {}
+        for row in targets:
+            match = _USER_ID_RE.search(row["url"])
+            sec_user_id = match.group(1) if match else ""
+            if not sec_user_id:
+                try:
+                    sec_user_id = await self.check_sec_user_id(
+                        row["url"], False
+                    )
+                except CancelledError:
+                    raise
+                except Exception:
+                    sec_user_id = ""
+            nickname = await self._fetch_nickname(sec_user_id)
+            if nickname:
+                nicknames[_account_key(row["url"])] = nickname
+        if not nicknames:
+            return
+        data = self.settings.read()
+        accounts = data.get("accounts_urls") or []
+        changed = []
+        for item in accounts:
+            if not isinstance(item, dict):
+                continue
+            key = _account_key(str(item.get("url") or ""))
+            if key in nicknames and not str(item.get("mark") or "").strip():
+                item["mark"] = nicknames[key]
+                changed.append(nicknames[key])
+        if not changed:
+            return
+        data["accounts_urls"] = accounts
+        self.settings.update(data)
+        self._sync_saved_accounts()
+        self.logger.info("已保存主播：" + "、".join(changed))
+
+    async def _download_saved_one(self, row: dict) -> None:
+        """只下载点选的这一个主播；停用的直接启用他。"""
+        data = self.settings.read()
+        entry = self._find_saved_entry(data, row)
+        if entry is None:
+            self.logger.info("这个账号已经不在保存列表里了。")
+            return
+        url = str(entry.get("url") or "").strip()
+        if not entry.get("enable", True):
+            entry["enable"] = True
+            self.settings.update(data)
+            self._sync_saved_accounts()
+            name = str(entry.get("mark") or "").strip()
+            self.logger.info(
+                f"「{name or url}」原来是停用状态，已启用并开始下载。"
+            )
+        sec_user_id = await self.check_sec_user_id(url, False)
+        if not sec_user_id:
+            self.logger.warning("没认出这个保存账号的主页链接，可能链接已经失效。")
+            return
+        await self.deal_account_detail(
+            1,
+            **{k: v for k, v in entry.items() if k != "url"},
+            sec_user_id=sec_user_id,
+            tiktok=False,
+        )
+        if not str(entry.get("mark") or "").strip():
+            try:
+                await self._fill_empty_marks({_account_key(url)})
+            except CancelledError:
+                raise
+            except Exception:
+                pass
+
+    async def _download_saved_all(self) -> None:
+        rows = self.list_saved_accounts()
+        if not rows:
+            self.logger.info("还没有保存账号。")
+            return
+        if not any(row["enable"] for row in rows):
+            names = "、".join(row["mark"] or row["url"] for row in rows)
+            self.logger.info(
+                f"保存的账号都是停用状态，这次没有下载：{names}。"
+            )
+            return
+        disabled = [r for r in rows if not r["enable"]]
+        if disabled:
+            names = "、".join(r["mark"] or r["url"] for r in disabled)
+            self.logger.info(
+                f"有 {len(disabled)} 个保存的账号是停用状态，这次跳过：{names}"
+            )
+        self._sync_saved_accounts()
+        await self.account_detail_batch()
+        try:
+            await self._fill_empty_marks()
+        except CancelledError:
+            raise
+        except Exception:
+            pass
+
+    async def _paste_new_account(self) -> None:
+        """粘贴新主页链接下载：整段分享文字也能认，认出账号
+        主页就自动保存（去重），下载完自动补备注昵称。"""
+        text = self.console.input(_("请输入账号主页链接: ")).strip()
+        if not text or text.upper() == "Q":
+            return
+        links = await self.links.run(text, "user")
+        if not links:
+            self.logger.warning(
+                "没认出这是账号主页链接，没有保存。检查一下链接再试。"
+            )
+            return
+        try:
+            for sec_user_id in links:
+                sec_user_id = str(sec_user_id).strip()
+                if sec_user_id:
+                    self._store_saved_account(
+                        f"https://www.douyin.com/user/{sec_user_id}",
+                        auto=True,
+                    )
+        except CancelledError:
+            raise
+        except Exception:
+            self.logger.warning("自动保存账号失败，不影响这次下载。")
+        await self.__account_detail_handle(links, False)
+        try:
+            await self._fill_empty_marks(
+                {f"user:{str(i).strip()}" for i in links}
+            )
+        except CancelledError:
+            raise
+        except Exception:
+            pass
+
+    async def _delete_saved_interactive(self) -> None:
+        rows = self.list_saved_accounts()
+        if not rows:
+            self.logger.info("还没有保存账号。")
+            return
+        options = [self._saved_label(row) for row in rows] + ["返回"]
+        select = choose("删除主播", options, self.console)
+        if select.strip().upper() in {"", "Q"}:
+            return
+        try:
+            n = int(select) - 1
+        except ValueError:
+            return
+        if n in range(len(rows)):
+            self._delete_saved_account(rows[n])
+
     async def account_acquisition_interactive(
         self,
         select="",
     ):
-        await self.__secondary_menu(
-            _("请选择账号链接来源"),
-            function=self.__function_account,
-            select=select or safe_pop(self.run_command),
+        """批量下载账号作品：先进保存账号列表，点哪个下哪个，
+        与界面点击版同一份保存列表。"""
+        # 旧 run_command 预设的来源序号按原意走：1=全部、2=粘贴新链接
+        initial = {"1": "all", "2": "paste"}.get(
+            str(select or safe_pop(self.run_command) or "")
         )
+        while self.running:
+            rows = self.list_saved_accounts()
+            if initial:
+                action, initial = initial, None
+            else:
+                if not rows:
+                    self.console.info("还没有保存账号。")
+                    options = ["粘贴新主页链接下载", "返回"]
+                    separate = None
+                else:
+                    options = [self._saved_label(row) for row in rows] + [
+                        "下载全部主播",
+                        "粘贴新主页链接下载",
+                        "删除主播",
+                        "返回",
+                    ]
+                    separate = (len(rows),)
+                select = choose(
+                    "保存账号",
+                    options,
+                    self.console,
+                    separate=separate,
+                )
+                if select.strip().upper() in {"", "Q"}:
+                    break
+                try:
+                    n = int(select) - 1
+                except ValueError:
+                    continue
+                if rows and n in range(len(rows)):
+                    await self._download_saved_one(rows[n])
+                    continue
+                action = {
+                    len(rows): "all",
+                    len(rows) + 1: "paste",
+                    len(rows) + 2: "delete",
+                    len(rows) + 3: "return",
+                }.get(n) if rows else {0: "paste", 1: "return"}.get(n)
+                if action is None:
+                    continue
+            if action == "all":
+                await self._download_saved_all()
+            elif action == "paste":
+                await self._paste_new_account()
+            elif action == "delete":
+                await self._delete_saved_interactive()
+            else:
+                break
         self.logger.info(_("已退出批量下载账号作品(抖音)模式"))
 
     async def __secondary_menu(
@@ -391,23 +767,6 @@ class TikTok:
                 sec_user_id = await self.links.run(sec_user_id, "user")
         return sec_user_id[0] if len(sec_user_id) > 0 else ""
 
-    async def account_detail_inquire(
-        self,
-        *args,
-    ):
-        while url := self._inquire_input(_("账号主页")):
-            links = await self.links.run(url, "user")
-            if not links:
-                self.logger.warning(
-                    _("{url} 提取账号 sec_user_id 失败").format(url=url)
-                )
-                continue
-            await self.__account_detail_handle(
-                links,
-                False,
-                *args,
-            )
-
     async def account_detail_inquire_tiktok(
         self,
         *args,
@@ -424,16 +783,6 @@ class TikTok:
                 True,
                 *args,
             )
-
-    async def account_detail_txt(
-        self,
-    ):
-        await self._read_from_txt(
-            tiktok=False,
-            type_="user",
-            error=_("从文本文档提取账号 sec_user_id 失败"),
-            callback=self.__account_detail_handle,
-        )
 
     async def _read_from_txt(
         self,

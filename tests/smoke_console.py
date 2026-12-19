@@ -3,7 +3,8 @@
 新主菜单 8 项（手动输入 Cookie、图形界面模式已删）；
 剪贴板读 Cookie 先取消、再继续（CI 剪贴板为空，会提示不是
 有效 Cookie 后回主菜单）；进下载规则设置切换一项保存；
-输 q 退出。
+进终端模式的保存账号列表（CI 共享文件夹新建、列表为空），
+粘贴认不出的链接报错回列表，返回后输 q 退出。
 用 ConPTY 而不是管道：管道下 Rich 走旧版渲染、英文代码页的
 CI 机器中文输出会编码失败，那不是真机双击打开的样子；
 伪控制台更接近用户双击打开的黑窗口。
@@ -92,6 +93,23 @@ def main():
         proc.write("\r")          # 问题五：结束
         assert wait_for("已保存"), "设置没保存成功"
         assert wait_for("功能选项", at_least=4), "保存后没回主菜单"
+
+        # 终端模式 -> 批量下载账号作品 -> 保存账号列表（空）
+        proc.write("2\r")
+        assert wait_for("请选择采集功能"), "没进终端模式"
+        proc.write("1\r")
+        assert wait_for("保存账号"), "没进保存账号列表"
+        assert wait_for("还没有保存账号"), "空列表没提示"
+        assert wait_for("1. 粘贴新主页链接下载"), "空列表没有粘贴入口"
+        # 粘贴认不出的链接：报错、不保存、回列表
+        proc.write("1\r")
+        assert wait_for("请输入账号主页链接"), "没让粘贴链接"
+        proc.write("hello\r")
+        assert wait_for("没认出这是账号主页链接"), "认不出链接没报错"
+        assert wait_for("保存账号", at_least=2), "报错后没回保存账号列表"
+        # 返回终端菜单，再输 q 退出
+        proc.write("2\r")
+        assert wait_for("请选择采集功能", at_least=2), "没返回终端菜单"
 
         proc.write("q\r")
         deadline = time.time() + 30

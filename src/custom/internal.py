@@ -1,13 +1,11 @@
-import sys
-from pathlib import Path
+from ..app_paths import app_home
 
-ROOT = (
-    Path(sys.executable).resolve().parent
-    if getattr(sys, "frozen", False)
-    else Path(__file__).resolve().parent.parent.parent
-)
+# 与界面点击版共用桌面「抖音下载器点击版」文件夹：exe 放哪
+# 都用同一份 Volume（设置含 Cookie 与保存账号、下载记录）。
+# 源码直接跑时 app_home 返回仓库根目录。
+ROOT = app_home()
 VOLUME = ROOT.joinpath("Volume")
-VOLUME.mkdir(exist_ok=True)
+VOLUME.mkdir(parents=True, exist_ok=True)
 VERSION_MAJOR = 5
 VERSION_MINOR = 8
 VERSION_BETA = False

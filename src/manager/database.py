@@ -2,11 +2,18 @@ from asyncio import CancelledError
 from contextlib import suppress
 from shutil import move
 
+from sqlite3 import OperationalError
+
 from aiosqlite import Row, connect
 
 from ..custom import VOLUME
 
-__all__ = ["Database"]
+__all__ = ["Database", "is_database_locked"]
+
+
+def is_database_locked(error: BaseException) -> bool:
+    """下载记录被另一个程序占着时 SQLite 报的错。"""
+    return isinstance(error, OperationalError) and "locked" in str(error).lower()
 
 
 class Database:
@@ -18,9 +25,11 @@ class Database:
         self.file = VOLUME.joinpath(self.__FILE)
         self.database = None
         self.cursor = None
+        # 两个程序共用一份记录时，被占先等一等再报错
+        self.timeout = 10
 
     async def __connect_database(self):
-        self.database = await connect(self.file)
+        self.database = await connect(self.file, timeout=self.timeout)
         self.database.row_factory = Row
         self.cursor = await self.database.cursor()
         await self.__create_table()
@@ -198,9 +207,12 @@ class Database:
         return self
 
     async def close(self):
-        with suppress(CancelledError):
-            await self.cursor.close()
-        await self.database.close()
+        # 没连上就退出时 cursor/database 还是 None，不能再崩
+        with suppress(CancelledError, AttributeError):
+            if self.cursor is not None:
+                await self.cursor.close()
+        if self.database is not None:
+            await self.database.close()
 
     async def __aexit__(self, exc_type, exc_value, traceback):
         await self.close()
