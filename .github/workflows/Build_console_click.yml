@@ -23,7 +23,7 @@ jobs:
       - name: 签出存储库
         uses: actions/checkout@v4
         with:
-        fetch-depth: 0
+          fetch-depth: 0
 
       - name: 应用清理补丁（构建分支专用）
         shell: pwsh
