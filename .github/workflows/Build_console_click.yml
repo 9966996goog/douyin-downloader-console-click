@@ -28,10 +28,10 @@ jobs:
       - name: 应用清理补丁（构建分支专用）
         shell: pwsh
         run: |
-          python -c "import base64,gzip,pathlib; data=''.join(pathlib.Path(f'.github/build/cleanup.patch.gz.b64.part{i}').read_text() for i in range(4)); pathlib.Path('cleanup.patch').write_bytes(gzip.decompress(base64.b64decode(data)))"
+          python -c "import base64,gzip,pathlib; data=''.join(pathlib.Path(f'.github/build/cleanup.patch.gz.b64.part{i}').read_text() for i in range(5)); pathlib.Path('cleanup.patch').write_bytes(gzip.decompress(base64.b64decode(data)))"
           git config core.autocrlf false
           git checkout-index -f -a
-          git checkout 2f91d94918944a241850571bd2376314003e905a -- src/application/main_terminal.py
+          git checkout 2f91d94918944a241850571bd2376314003e905a -- src/application/main_terminal.py src/custom/internal.py src/app_paths.py tests/test_app_paths.py
           git apply --ignore-whitespace cleanup.patch
           Remove-Item -Recurse -Force static/js -ErrorAction SilentlyContinue
 
@@ -49,7 +49,7 @@ jobs:
           pip install pyinstaller pytest pywinpty
 
       - name: 跑点击输入审计测试
-        run: python -m pytest tests/test_click_input.py tests/test_output_hold.py tests/test_app_paths.py tests/test_saved_accounts.py tests/test_paste_links.py tests/test_unfinished_works.py tests/test_download_rules.py tests/test_format.py -q
+        run: python -m pytest tests/test_click_input.py tests/test_output_hold.py tests/test_app_paths.py tests/test_saved_accounts.py tests/test_paste_links.py tests/test_unfinished_works.py tests/test_download_rules.py tests/test_format.py tests/test_check_update.py -q
 
       # 控制台程序（--console 不是 --windowed），单文件。
       # static 带图标等图片资源。
