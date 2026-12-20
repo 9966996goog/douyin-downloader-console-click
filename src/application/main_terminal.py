@@ -1,56 +1,21 @@
 import webbrowser
 from asyncio import CancelledError, wait_for
-from datetime import date, datetime
-from pathlib import Path
-from platform import system
+from datetime import date
 from re import compile as re_compile
 from time import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Union
+from typing import TYPE_CHECKING, Union
 
-from pydantic import ValidationError
-
-# from ..custom import failure_handling
-from ..custom import EDITION, suspend
+from ..custom import suspend
 from ..downloader import Downloader
 from ..extract import Extractor
-from ..interface import (
-    API,
-    Account,
-    AccountTikTok,
-    Collection,
-    # CommentTikTok,
-    Collects,
-    CollectsDetail,
-    # CollectsSeries,
-    CollectsMusic,
-    Comment,
-    Detail,
-    DetailTikTok,
-    HashTag,
-    Hot,
-    Info,
-    InfoTikTok,
-    Reply,
-    Search,
-    User,
-)
+from ..interface import API, Account, Detail, Info
 from ..link import Extractor as LinkExtractor
-from ..link import ExtractorTikTok
 from ..manager import Cache
-from ..models import (
-    GeneralSearch,
-    UserSearch,
-    VideoSearch,
-)
-from ..module import DetailTikTokExtractor, DetailTikTokUnofficial
-from ..storage import RecordManager
 from ..tools import DownloaderError, choose, safe_pop
 from ..translation import _
 
 if TYPE_CHECKING:
-    from pydantic import BaseModel
-
     from ..config import Parameter
     from ..manager import Database
 
@@ -71,176 +36,31 @@ def _account_key(url: str) -> str:
     return (url or "").strip().rstrip("/").lower()
 
 
-def check_storage_format(function):
-    async def inner(self, *args, **kwargs):
-        if self.parameter.storage_format:
-            return await function(self, *args, **kwargs)
-        self.console.warning(
-            _(
-                "未设置 storage_format 参数，无法正常使用该功能，详细说明请查阅项目文档！"
-            ),
-        )
-
-    return inner
-
-
-def check_cookie_state(tiktok=False):
-    def check_cookie(function):
-        async def inner(self, *args, **kwargs):
-            if tiktok:
-                params = self.parameter.cookie_tiktok_state
-                tip = "TikTok Cookie"
-            else:
-                params = self.parameter.cookie_state
-                tip = _("抖音 Cookie")
-            if params:
-                return await function(self, *args, **kwargs)
-            self.console.warning(
-                _("{tip} 未登录，无法使用该功能，详细说明请查阅项目文档！").format(
-                    tip=tip
-                ),
-            )
-
-        return inner
-
-    return check_cookie
-
-
 class TikTok:
-    ENCODE = "UTF-8-SIG" if system() == "Windows" else "UTF-8"
 
     def __init__(
         self,
         parameter: "Parameter",
         database: "Database",
-        server_mode: bool = False,
     ):
         self.run_command = None
         self.parameter = parameter
         self.database = database
         self.console = parameter.console
         self.logger = parameter.logger
-        API.init_progress_object(
-            server_mode,
-        )
+        API.init_progress_object()
         self.links = LinkExtractor(parameter)
-        self.links_tiktok = ExtractorTikTok(parameter)
-        self.downloader = Downloader(
-            parameter,
-            server_mode,
-        )
+        self.downloader = Downloader(parameter)
         self.extractor = Extractor(parameter)
-        self.storage = bool(parameter.storage_format)
-        self.record = RecordManager()
         self.settings = parameter.settings
         self.accounts = parameter.accounts_urls
-        self.accounts_tiktok = parameter.accounts_urls_tiktok
-        self.owner = parameter.owner_url
-        self.owner_tiktok = parameter.owner_url_tiktok
         self.running = True
-        self.ffmpeg = parameter.ffmpeg.state
         self.cache = Cache(
             parameter,
             self.database,
             "mark" in parameter.name_format,
             "nickname" in parameter.name_format,
         )
-        # 程序分两个版本（src/custom/internal.py 的 EDITION 决定）：
-        # 主版只管批量下载账号；收藏版只管收藏作品与收藏音乐
-        # （收藏夹功能已按用户要求删除）。两个版本各用各的设置与
-        # 下载记录，互不影响。另外四个“采集数据”的功能（评论/
-        # 账号详细/搜索/热榜）已按用户要求删除，不在任何版本的
-        # 菜单里（处理方法保留在代码中但不挂菜单）。
-        if EDITION == "favorite":
-            self.__function = (
-                (
-                    _("批量下载收藏作品(抖音)"),
-                    self.collection_interactive,
-                ),
-                (
-                    _("批量下载收藏音乐(抖音)"),
-                    self.collection_music_interactive,
-                ),
-            )
-        else:
-            # 主版只剩批量下载账号（直播/合集已按用户要求删除）
-            self.__function = (
-                (
-                    _("批量下载账号作品(抖音)"),
-                    self.account_acquisition_interactive,
-                ),
-            )
-        self.__function_account_tiktok = (
-            (
-                _("使用 accounts_urls_tiktok 参数的账号链接(推荐)"),
-                self.account_detail_batch_tiktok,
-            ),
-            (_("手动输入待采集的账号链接"), self.account_detail_inquire_tiktok),
-            (_("从文本文档读取待采集的账号链接"), self.account_detail_txt_tiktok),
-        )
-        self.__function_user = (
-            (_("使用 accounts_urls 参数的账号链接"), self.user_batch),
-            (_("手动输入待采集的账号链接"), self.user_inquire),
-            (_("从文本文档读取待采集的账号链接"), self.user_txt),
-        )
-        self.__function_detail = (
-            (_("手动输入待采集的作品链接"), self.__detail_inquire),
-            (_("从文本文档读取待采集的作品链接"), self.__detail_txt),
-        )
-        self.__function_detail_tiktok = (
-            (_("手动输入待采集的作品链接"), self.__detail_inquire_tiktok),
-            (_("从文本文档读取待采集的作品链接"), self.__detail_txt_tiktok),
-        )
-        self.__function_detail_tiktok_unofficial = (
-            (_("手动输入待采集的作品链接"), self.__detail_inquire_tiktok_unofficial),
-            (_("从文本文档读取待采集的作品链接"), self.__detail_txt_tiktok_unofficial),
-        )
-        self.__function_comment = (
-            (_("手动输入待采集的作品链接"), self.__comment_inquire),
-            (_("从文本文档读取待采集的作品链接"), self.__comment_txt),
-        )
-        self.__function_comment_tiktok = (
-            (_("手动输入待采集的作品链接"), self.__comment_inquire_tiktok),
-            # (_("从文本文档读取待采集的作品链接"), self.__comment_txt_tiktok),
-        )
-        self.__function_search = (
-            (
-                _("综合搜索数据采集"),
-                self._search_interactive_general,
-            ),
-            (
-                _("视频搜索数据采集"),
-                self._search_interactive_video,
-            ),
-            (
-                _("用户搜索数据采集"),
-                self._search_interactive_user,
-            ),
-        )
-
-    def _inquire_input(
-        self,
-        tip: str = "",
-        problem: str = "",
-    ) -> str:
-        text = self.console.input(problem or _("请输入{tip}链接: ").format(tip=tip))
-        if not text:
-            return ""
-        elif text.upper() == "Q":
-            self.running = False
-            return ""
-        return text
-
-    async def account_acquisition_interactive_tiktok(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择账号链接来源"),
-            function=self.__function_account_tiktok,
-            select=select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载账号作品(TikTok)模式"))
 
     def __summarize_results(self, count: SimpleNamespace, name=_("账号")):
         time_ = time() - count.time
@@ -454,7 +274,7 @@ class TikTok:
             return ""
         try:
             info = await wait_for(
-                self.get_user_info_data(False, sec_user_id=sec_user_id),
+                self.get_user_info_data(sec_user_id=sec_user_id),
                 timeout=15,
             )
         except CancelledError:
@@ -486,9 +306,7 @@ class TikTok:
             sec_user_id = match.group(1) if match else ""
             if not sec_user_id:
                 try:
-                    sec_user_id = await self.check_sec_user_id(
-                        row["url"], False
-                    )
+                    sec_user_id = await self.check_sec_user_id(row["url"])
                 except CancelledError:
                     raise
                 except Exception:
@@ -531,7 +349,7 @@ class TikTok:
             self.logger.info(
                 f"「{name or url}」原来是停用状态，已启用并开始下载。"
             )
-        sec_user_id = await self.check_sec_user_id(url, False)
+        sec_user_id = await self.check_sec_user_id(url)
         if not sec_user_id:
             self.logger.warning("没认出这个保存账号的主页链接，可能链接已经失效。")
             return
@@ -539,7 +357,6 @@ class TikTok:
             1,
             **{k: v for k, v in entry.items() if k != "url"},
             sec_user_id=sec_user_id,
-            tiktok=False,
         )
         self._print_unfinished_works()
         if not str(entry.get("mark") or "").strip():
@@ -760,74 +577,25 @@ class TikTok:
                 break
         self.logger.info(_("已退出批量下载账号作品(抖音)模式"))
 
-    async def __secondary_menu(
-        self,
-        problem=_("请选择账号链接来源"),
-        function=...,
-        select: str | int = ...,
-        *args,
-        **kwargs,
-    ):
-        if not select:
-            select = choose(
-                problem,
-                [i[0] for i in function],
-                self.console,
-            )
-        if select.upper() == "Q":
-            self.running = False
-        try:
-            n = int(select) - 1
-        except ValueError:
-            return
-        if n in range(len(function)):
-            await function[n][1](
-                *args,
-                **kwargs,
-            )
 
-    async def account_detail_batch(
-        self,
-        *args,
-    ):
-        await self.__account_detail_batch(
-            self.accounts,
-            "accounts_urls",
-            False,
-        )
-
-    async def account_detail_batch_tiktok(
-        self,
-        *args,
-    ):
-        await self.__account_detail_batch(
-            self.accounts_tiktok,
-            "accounts_urls_tiktok",
-            True,
-        )
+    async def account_detail_batch(self):
+        await self.__account_detail_batch(self.accounts)
 
     async def __account_detail_batch(
         self,
         accounts: list[SimpleNamespace],
-        params_name: str,
-        tiktok: bool,
     ) -> None:
         count = SimpleNamespace(time=time(), success=0, failed=0)
         self.logger.info(
             _("共有 {count} 个账号的作品等待下载").format(count=len(accounts))
         )
         for index, data in enumerate(accounts, start=1):
-            if not (
-                sec_user_id := await self.check_sec_user_id(
-                    data.url,
-                    tiktok,
-                )
-            ):
+            if not (sec_user_id := await self.check_sec_user_id(data.url)):
                 self.logger.warning(
                     _(
                         "配置文件 {name} 参数的 url {url} 提取 sec_user_id 失败，错误配置：{data}"
                     ).format(
-                        name=params_name,
+                        name="accounts_urls",
                         url=data.url,
                         data=vars(data),
                     )
@@ -837,111 +605,28 @@ class TikTok:
             if not await self.deal_account_detail(
                 index,
                 **vars(data) | {"sec_user_id": sec_user_id},
-                tiktok=tiktok,
             ):
                 count.failed += 1
                 continue
-            # break  # 调试代码
             count.success += 1
             if index != len(accounts):
                 await suspend(index, self.console)
-        self.__summarize_results(
-            count,
-            _("账号"),
-        )
+        self.__summarize_results(count, _("账号"))
 
-    async def check_sec_user_id(
-        self,
-        sec_user_id: str,
-        tiktok=False,
-    ) -> str:
-        match tiktok:
-            case True:
-                sec_user_id = await self.links_tiktok.run(sec_user_id, "user")
-            case False:
-                sec_user_id = await self.links.run(sec_user_id, "user")
-        return sec_user_id[0] if len(sec_user_id) > 0 else ""
+    async def check_sec_user_id(self, sec_user_id: str) -> str:
+        result = await self.links.run(sec_user_id, "user")
+        return result[0] if len(result) > 0 else ""
 
-    async def account_detail_inquire_tiktok(
-        self,
-        *args,
-    ):
-        while url := self._inquire_input(_("账号主页")):
-            links = await self.links_tiktok.run(url, "user")
-            if not links:
-                self.logger.warning(
-                    _("{url} 提取账号 sec_user_id 失败").format(url=url)
-                )
-                continue
-            await self.__account_detail_handle(
-                links,
-                True,
-                *args,
-            )
-
-    async def _read_from_txt(
-        self,
-        tiktok=False,
-        type_: str = ...,
-        error: str = ...,
-        callback: Callable = ...,
-        *args,
-        **kwargs,
-    ):
-        if not (url := self.txt_inquire()):
-            return
-        link_obj = self.links_tiktok if tiktok else self.links
-        links = await link_obj.run(
-            url,
-            type_,
-        )
-        if not links or not isinstance(links[0], bool | None):
-            links = [links]
-        if not links[-1]:
-            self.logger.warning(error)
-            return
-        await callback(
-            *links,
-            *args,
-            tiktok=tiktok,
-            **kwargs,
-        )
-
-    async def account_detail_txt_tiktok(
-        self,
-    ):
-        await self._read_from_txt(
-            tiktok=True,
-            type_="user",
-            error=_("从文本文档提取账号 sec_user_id 失败"),
-            callback=self.__account_detail_handle,
-        )
-
-    async def __account_detail_handle(
-        self,
-        links: list[str],
-        tiktok=False,
-        *args,
-        **kwargs,
-    ):
+    async def __account_detail_handle(self, links: list[str]):
         count = SimpleNamespace(time=time(), success=0, failed=0)
         for index, sec in enumerate(links, start=1):
-            if not await self.deal_account_detail(
-                index,
-                sec_user_id=sec,
-                tiktok=tiktok,
-                *args,
-                **kwargs,
-            ):
+            if not await self.deal_account_detail(index, sec_user_id=sec):
                 count.failed += 1
                 continue
             count.success += 1
             if index != len(links):
                 await suspend(index, self.console)
-        self.__summarize_results(
-            count,
-            _("账号"),
-        )
+        self.__summarize_results(count, _("账号"))
 
     async def deal_account_detail(
         self,
@@ -952,24 +637,18 @@ class TikTok:
         earliest="",
         latest="",
         pages: int = None,
-        api=False,
-        source=False,
         cookie: str = None,
         proxy: str = None,
-        tiktok=False,
-        *args,
         **kwargs,
     ):
+        # kwargs 容纳保存账号条目里界面版的额外字段（enable 等），原样忽略
         self.logger.info(
             _("开始处理第 {index} 个账号").format(index=index)
             if index
             else _("开始处理账号")
         )
-        if api:
-            info = None
-        elif not (
+        if not (
             info := await self.get_user_info_data(
-                tiktok,
                 cookie,
                 proxy,
                 sec_user_id=sec_user_id,
@@ -980,18 +659,14 @@ class TikTok:
                     sec_user_id=sec_user_id
                 )
             )
-            if tab in {
-                "favorite",
-                "collection",
-            }:
+            if tab in {"favorite", "collection"}:
                 return None
             self.logger.info(
                 _(
                     "如果账号发布作品均为共创作品且该账号均不是作品作者时，请配置已登录的 Cookie 后重新运行程序，其余情况请无视该提示！"
                 )
             )
-        acquirer = self._get_account_data_tiktok if tiktok else self._get_account_data
-        account_data, earliest, latest = await acquirer(
+        account_data, earliest, latest = await self._get_account_data(
             cookie=cookie,
             proxy=proxy,
             sec_user_id=sec_user_id,
@@ -999,25 +674,15 @@ class TikTok:
             earliest=earliest,
             latest=latest,
             pages=pages,
-            **kwargs,
         )
         if not any(account_data):
             return None
-        if source:
-            return self.extractor.source_date_filter(
-                account_data,
-                earliest,
-                latest,
-                tiktok,
-            )
         return await self._batch_process_detail(
             account_data,
             user_id=sec_user_id,
             mark=mark,
-            api=api,
             earliest=earliest,
             latest=latest,
-            tiktok=tiktok,
             mode=tab or "post",
             info=info,
         )
@@ -1031,8 +696,6 @@ class TikTok:
         earliest: str = "",
         latest: str = "",
         pages: int = None,
-        *args,
-        **kwargs,
     ):
         return await Account(
             self.parameter,
@@ -1043,57 +706,9 @@ class TikTok:
             earliest,
             latest,
             pages,
-            **kwargs,
-        ).run()
-
-    async def _get_account_data_tiktok(
-        self,
-        cookie: str = None,
-        proxy: str = None,
-        sec_user_id: Union[str] = ...,
-        tab: str = "post",
-        earliest: str = "",
-        latest: str = "",
-        pages: int = None,
-        *args,
-        **kwargs,
-    ):
-        return await AccountTikTok(
-            self.parameter,
-            cookie,
-            proxy,
-            sec_user_id,
-            tab,
-            earliest,
-            latest,
-            pages,
-            **kwargs,
         ).run()
 
     async def get_user_info_data(
-        self,
-        tiktok=False,
-        cookie: str = None,
-        proxy: str = None,
-        unique_id: Union[str] = "",
-        sec_user_id: Union[str] = "",
-    ):
-        return (
-            await self._get_info_data_tiktok(
-                cookie,
-                proxy,
-                unique_id,
-                sec_user_id,
-            )
-            if tiktok
-            else await self._get_info_data(
-                cookie,
-                proxy,
-                sec_user_id,
-            )
-        )
-
-    async def _get_info_data(
         self,
         cookie: str = None,
         proxy: str = None,
@@ -1106,90 +721,37 @@ class TikTok:
             sec_user_id,
         ).run()
 
-    async def _get_info_data_tiktok(
-        self,
-        cookie: str = None,
-        proxy: str = None,
-        unique_id: Union[str] = "",
-        sec_user_id: Union[str] = "",
-    ):
-        return await InfoTikTok(
-            self.parameter,
-            cookie,
-            proxy,
-            unique_id,
-            sec_user_id,
-        ).run()
-
     async def _batch_process_detail(
         self,
         data: list[dict],
-        api: bool = False,
-        earliest: date = None,
-        latest: date = None,
-        tiktok: bool = False,
         info: dict = None,
         mode: str = "",
         mark: str = "",
         user_id: str = "",
-        mix_id: str = "",
-        mix_title: str = "",
-        collect_id: str = "",
-        collect_name: str = "",
+        earliest: date = None,
+        latest: date = None,
     ):
         self.logger.info(_("开始提取作品数据"))
         id_, name, mark = self.extractor.preprocessing_data(
             info or data,
-            tiktok,
             mode,
             mark,
             user_id,
-            mix_id,
-            mix_title,
-            collect_id,
-            collect_name,
         )
-        if not api and not all((id_, name, mark)):
+        if not all((id_, name, mark)):
             self.logger.error(_("提取账号或合集信息发生错误！"))
             return False
-        self.__display_extracted_information(
-            id_,
-            name,
-            mark,
-        )
+        self.__display_extracted_information(id_, name, mark)
         prefix = self._generate_prefix(mode)
         suffix = self._generate_suffix(mode)
-        old_mark = (
-            f"{m['MARK']}_{suffix}" if (m := await self.cache.has_cache(id_)) else None
+        data = await self.extractor.run(
+            data,
+            name=name,
+            mark=mark,
+            earliest=earliest or date(2016, 9, 20),
+            latest=latest or date.today(),
+            same=mode == "post",
         )
-        root, params, logger = self.record.run(
-            self.parameter,
-            blank=api,
-        )
-        async with logger(
-            root,
-            name=f"{prefix}{id_}_{mark}_{suffix}",
-            old=old_mark,
-            console=self.console,
-            **params,
-        ) as recorder:
-            data = await self.extractor.run(
-                data,
-                recorder,
-                type_="batch",
-                tiktok=tiktok,
-                name=name,
-                mark=mark,
-                earliest=earliest or date(2016, 9, 20),
-                latest=latest or date.today(),
-                same=mode
-                in {
-                    "post",
-                    "mix",
-                },
-            )
-        if api:
-            return data
         await self.cache.update_cache(
             self.parameter.folder_mode,
             prefix,
@@ -1200,36 +762,23 @@ class TikTok:
         )
         await self.download_detail_batch(
             data,
-            tiktok=tiktok,
             mode=mode,
             mark=mark,
             user_id=id_,
             user_name=name,
-            mix_id=mix_id,
-            mix_title=mix_title,
-            collect_id=collect_id,
-            collect_name=collect_name,
         )
         return True
 
     @staticmethod
-    def _generate_prefix(
-        mode: str,
-    ):
+    def _generate_prefix(mode: str):
         match mode:
             case "post" | "favorite" | "collection":
                 return "UID"
-            case "mix":
-                return "MID"
-            case "collects":
-                return "CID"
             case _:
                 raise DownloaderError
 
     @staticmethod
-    def _generate_suffix(
-        mode: str,
-    ):
+    def _generate_suffix(mode: str):
         match mode:
             case "post":
                 return _("发布作品")
@@ -1237,10 +786,6 @@ class TikTok:
                 return _("喜欢作品")
             case "collection":
                 return _("收藏作品")
-            case "mix":
-                return _("合集作品")
-            case "collects":
-                return _("收藏夹作品")
             case _:
                 raise DownloaderError
 
@@ -1261,19 +806,14 @@ class TikTok:
     async def download_detail_batch(
         self,
         data: list[dict],
-        type_: str = "batch",
-        tiktok: bool = False,
         mode: str = "",
         mark: str = "",
         user_id: str = "",
         user_name: str = "",
-        mix_id: str = "",
-        mix_title: str = "",
-        collect_id: str = "",
-        collect_name: str = "",
     ):
         # 记下这批作品的下载来源，写下载记录时一并存下，
-        # 之后“删除作者下载记录”就能按来源分开处理、互不牵连
+        # 之后“删除作者下载记录”就能按来源分开处理、互不牵连。
+        # 收藏等来源的记录可能由界面版写入，映射保留齐全。
         self.downloader.record_source = {
             "post": _("账号作品"),
             "favorite": _("账号作品"),
@@ -1283,1000 +823,8 @@ class TikTok:
         }.get(mode, "")
         await self.downloader.run(
             data,
-            type_,
-            tiktok,
             mode=mode,
             mark=mark,
             user_id=user_id,
             user_name=user_name,
-            mix_id=mix_id,
-            mix_title=mix_title,
-            collect_id=collect_id,
-            collect_name=collect_name,
         )
-
-    async def detail_interactive(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择作品链接来源"),
-            self.__function_detail,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载链接作品(抖音)模式"))
-
-    async def detail_interactive_tiktok(
-        self,
-        select="",
-    ):
-        await self.__detail_secondary_menu(
-            self.__function_detail_tiktok,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载链接作品(TikTok)模式"))
-
-    async def detail_interactive_tiktok_unofficial(
-        self,
-        select="",
-    ):
-        self.console.warning(
-            _("注意：本功能为实验性功能，依赖第三方 API 服务，可能不稳定或存在限制！")
-        )
-        await self.__detail_secondary_menu(
-            self.__function_detail_tiktok_unofficial,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出批量下载视频原画(TikTok)模式"))
-
-    async def __detail_secondary_menu(self, menu, select="", *args, **kwargs):
-        root, params, logger = self.record.run(self.parameter)
-        async with logger(root, console=self.console, **params) as record:
-            if not select:
-                select = choose(
-                    _("请选择作品链接来源"),
-                    [i[0] for i in menu],
-                    self.console,
-                )
-            if select.upper() == "Q":
-                self.running = False
-            try:
-                n = int(select) - 1
-            except ValueError:
-                return
-            if n in range(len(menu)):
-                await menu[n][1](record)
-
-    async def __detail_inquire(
-        self,
-        tiktok=False,
-    ):
-        root, params, logger = self.record.run(self.parameter)
-        link_obj = self.links_tiktok if tiktok else self.links
-        async with logger(root, console=self.console, **params) as record:
-            while url := self._inquire_input(_("作品")):
-                ids = await link_obj.run(url)
-                if not any(ids):
-                    self.logger.warning(_("{url} 提取作品 ID 失败").format(url=url))
-                    continue
-                self.console.print(
-                    _("共提取到 {count} 个作品，开始处理！").format(count=len(ids))
-                )
-                await self._handle_detail(
-                    ids,
-                    tiktok,
-                    record,
-                )
-
-    async def __detail_inquire_tiktok(
-        self,
-        tiktok=True,
-    ):
-        await self.__detail_inquire(
-            tiktok,
-        )
-
-    async def __detail_inquire_tiktok_unofficial(
-        self,
-        *args,
-        **kwargs,
-    ):
-        while url := self._inquire_input(_("作品")):
-            ids = await self.links_tiktok.run(url)
-            if not any(ids):
-                self.logger.warning(_("{url} 提取作品 ID 失败").format(url=url))
-                continue
-            self.console.print(
-                _("共提取到 {count} 个作品，开始处理！").format(count=len(ids))
-            )
-            await self.handle_detail_unofficial(ids)
-
-    async def __detail_txt(
-        self,
-        tiktok=False,
-    ):
-        root, params, logger = self.record.run(self.parameter)
-        async with logger(root, console=self.console, **params) as record:
-            await self._read_from_txt(
-                tiktok,
-                "detail",
-                _("从文本文档提取作品 ID 失败"),
-                self._handle_detail,
-                record=record,
-            )
-
-    async def __detail_txt_tiktok(
-        self,
-        tiktok=True,
-    ):
-        await self.__detail_txt(
-            tiktok=tiktok,
-        )
-
-    async def __detail_txt_tiktok_unofficial(
-        self,
-        *args,
-        **kwargs,
-    ):
-        await self._read_from_txt(
-            True,
-            "detail",
-            _("从文本文档提取作品 ID 失败"),
-            self.handle_detail_unofficial,
-        )
-
-    async def __read_detail_txt(self):
-        if not (url := self.txt_inquire()):
-            return
-        ids = await self.links.run(url)
-        if not any(ids):
-            self.logger.warning(_("从文本文档提取作品 ID 失败"))
-            return
-        self.console.print(
-            _("共提取到 {count} 个作品，开始处理！").format(count=len(ids))
-        )
-        return ids
-
-    async def _handle_detail(
-        self,
-        ids: list[str],
-        tiktok: bool,
-        record,
-        api=False,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        processor = DetailTikTok if tiktok else Detail
-        return await self.__handle_detail(
-            tiktok,
-            processor,
-            ids,
-            record,
-            api=api,
-            source=source,
-            cookie=cookie,
-            proxy=proxy,
-        )
-
-    async def handle_detail_single(
-        self,
-        processor: Callable,
-        cookie: str,
-        proxy: str,
-        detail_id: str,
-    ):
-        return await processor(
-            self.parameter,
-            cookie,
-            proxy,
-            detail_id,
-        ).run()
-
-    async def __handle_detail(
-        self,
-        tiktok: bool,
-        processor: Callable,
-        ids: list[str],
-        record,
-        api=False,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        detail_data = [
-            await self.handle_detail_single(
-                processor,
-                cookie,
-                proxy,
-                i,
-            )
-            for i in ids
-        ]
-        if not any(detail_data):
-            return None
-        if source:
-            return detail_data
-        detail_data = await self.extractor.run(
-            detail_data,
-            record,
-            tiktok=tiktok,
-        )
-        if api:
-            return detail_data
-        await self.downloader.run(detail_data, "detail", tiktok=tiktok)
-        return self._get_preview_image(detail_data[0])
-
-    @staticmethod
-    def _get_preview_image(data: dict) -> str:
-        if data["type"] == _("图集"):
-            return data["downloads"][0]
-        elif data["type"] == _("视频"):
-            return data["static_cover"]
-        return ""
-
-    @check_storage_format
-    async def comment_interactive_tiktok(self, select="", *args, **kwargs):
-        ...
-        self.logger.info(_("已退出采集作品评论数据(TikTok)模式"))
-
-    @check_storage_format
-    async def comment_interactive(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择作品链接来源"),
-            self.__function_comment,
-            select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出采集作品评论数据(抖音)模式)"))
-
-    async def __comment_inquire(
-        self,
-        tiktok=False,
-    ):
-        link = self.links_tiktok if tiktok else self.links
-        while url := self._inquire_input(_("作品")):
-            ids = await link.run(
-                url,
-            )
-            if not any(ids):
-                self.logger.warning(_("{url} 提取作品 ID 失败").format(url=url))
-                continue
-            self.console.print(
-                _("共提取到 {count} 个作品，开始处理！").format(count=len(ids))
-            )
-            await self.comment_handle(
-                ids,
-                tiktok=tiktok,
-            )
-
-    async def __comment_inquire_tiktok(
-        self,
-    ):
-        await self.__comment_inquire(
-            True,
-        )
-
-    async def __comment_txt(
-        self,
-        tiktok=False,
-    ):
-        await self._read_from_txt(
-            tiktok,
-            "detail",
-            _("从文本文档提取作品 ID 失败"),
-            self.comment_handle,
-        )
-
-    async def comment_handle_single(
-        self,
-        detail_id: str,
-        cookie: str = None,
-        proxy: str = None,
-        source: bool = False,
-        **kwargs,
-    ) -> list:
-        if data := await Comment(
-            self.parameter,
-            cookie,
-            proxy,
-            detail_id=detail_id,
-            **kwargs,
-        ).run():
-            return data if source else await self.save_comment(detail_id, data)
-        return []
-
-    async def comment_handle_single_tiktok(
-        self,
-        detail_id: str,
-        cookie: str = None,
-        proxy: str = None,
-        source: bool = False,
-        **kwargs,
-    ) -> list: ...
-
-    async def comment_handle(
-        self,
-        ids: list,
-        tiktok=False,
-        cookie: str = None,
-        proxy: str = None,
-        **kwargs,
-    ):
-        if tiktok:
-            processor = self.comment_handle_single_tiktok
-        else:
-            processor = self.comment_handle_single
-        for i in ids:
-            if await processor(
-                i,
-                cookie,
-                proxy,
-                **kwargs,
-            ):
-                self.logger.info(
-                    _("作品评论数据已储存至 {filename}").format(
-                        filename=_("作品{id}_评论数据").format(id=i),
-                    )
-                )
-            else:
-                self.logger.warning(_("采集评论数据失败"))
-
-    async def save_comment(self, detail_id: str, data: list[dict]) -> list:
-        root, params, logger = self.record.run(self.parameter, type_="comment")
-        async with logger(
-            root,
-            name=_("作品{id}_评论数据").format(
-                id=detail_id,
-            ),
-            console=self.console,
-            **params,
-        ) as record:
-            return await self.extractor.run(data, record, type_="comment")
-
-    async def reply_handle(
-        self,
-        detail_id: str,
-        comment_id: str,
-        pages: int = None,
-        cursor=0,
-        count=3,
-        cookie: str = None,
-        proxy: str = None,
-        source=False,
-    ):
-        if data := await Reply(
-            self.parameter,
-            cookie,
-            proxy,
-            detail_id=detail_id,
-            comment_id=comment_id,
-            pages=pages,
-            cursor=cursor,
-            count=count,
-        ).run():
-            return data if source else await self.save_comment(detail_id, data)
-        return []
-
-    async def reply_handle_tiktok(
-        self,
-        detail_id: str,
-        comment_id: str,
-        pages: int = None,
-        cursor=0,
-        count=3,
-        cookie: str = None,
-        proxy: str = None,
-        source=False,
-    ): ...
-
-    async def user_batch(
-        self,
-        *args,
-        **kwargs,
-    ):
-        users = []
-        for index, data in enumerate(self.accounts, start=1):
-            if not (sec_user_id := await self.check_sec_user_id(data.url)):
-                self.logger.warning(
-                    _("配置文件 accounts_urls 参数第 {index} 条数据的 url 无效").format(
-                        index=index
-                    ),
-                )
-                continue
-            users.append(await self._get_user_data(sec_user_id))
-        await self._deal_user_data([i for i in users if i])
-
-    async def user_inquire(
-        self,
-        *args,
-        **kwargs,
-    ):
-        while url := self._inquire_input(_("账号主页")):
-            sec_user_ids = await self.links.run(url, type_="user")
-            if not sec_user_ids:
-                self.logger.warning(
-                    _("{url} 提取账号 sec_user_id 失败").format(url=url)
-                )
-                continue
-            users = [await self._get_user_data(i) for i in sec_user_ids]
-            await self._deal_user_data([i for i in users if i])
-
-    def txt_inquire(self) -> str:
-        if path := self.console.input(_("请输入文本文档路径：")):
-            if (t := Path(path.replace('"', ""))).is_file():
-                try:
-                    with t.open("r", encoding=self.ENCODE) as f:
-                        return f.read()
-                except UnicodeEncodeError as e:
-                    self.logger.warning(
-                        _("{path} 文件读取异常: {error}").format(path=path, error=e)
-                    )
-            else:
-                self.console.print(_("{path} 文件不存在！").format(path=path))
-        return ""
-
-    async def user_txt(
-        self,
-        *args,
-        **kwargs,
-    ):
-        if not (url := self.txt_inquire()):
-            return
-        sec_user_ids = await self.links.run(url, type_="user")
-        if not sec_user_ids:
-            self.logger.warning(_("从文本文档提取账号 sec_user_id 失败"))
-            return
-        users = [await self._get_user_data(i) for i in sec_user_ids]
-        await self._deal_user_data([i for i in users if i])
-
-    async def _get_user_data(
-        self,
-        sec_user_id: str,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        self.logger.info(
-            _("正在获取账号 {sec_user_id} 的数据").format(sec_user_id=sec_user_id)
-        )
-        data = await User(
-            self.parameter,
-            cookie,
-            proxy,
-            sec_user_id,
-        ).run()
-        return data or {}
-
-    async def _deal_user_data(
-        self,
-        data: list[dict],
-        source=False,
-    ):
-        if not any(data):
-            return None
-        if source:
-            return data
-        root, params, logger = self.record.run(
-            self.parameter,
-            type_="user",
-        )
-        async with logger(
-            root, name="UserData", console=self.console, **params
-        ) as recorder:
-            data = await self.extractor.run(data, recorder, type_="user")
-        self.logger.info(_("账号数据已保存至文件"))
-        return data
-
-    @check_storage_format
-    async def user_interactive(self, select="", *args, **kwargs):
-        await self.__secondary_menu(
-            _("请选择账号链接来源"),
-            function=self.__function_user,
-            select=select or safe_pop(self.run_command),
-        )
-        self.logger.info(_("已退出采集账号详细数据模式"))
-
-    def _enter_search_criteria(
-        self,
-        field: str,
-    ) -> list[Any]:
-        criteria = self.console.input(
-            _("请输入搜索参数；参数之间使用两个空格分隔({field})：\n").format(
-                field=field
-            ),
-        )
-        if criteria.upper() == "Q":
-            self.running = False
-            return []
-        return criteria.split("  ") if criteria else []
-
-    @staticmethod
-    def fill_search_criteria(criteria: list[Any]) -> list[Any]:
-        if len(criteria) == 1:
-            criteria.append(1)
-        while len(criteria) < 9:
-            criteria.append(0)
-        return criteria
-
-    @check_storage_format
-    async def search_interactive(
-        self,
-        select="",
-    ):
-        await self.__secondary_menu(
-            _("请选择搜索模式"),
-            function=self.__function_search,
-            select=select or safe_pop(self.run_command),
-        )
-        self.logger.info("已退出采集搜索结果数据模式")
-
-    @staticmethod
-    def generate_model(
-        channel: int,
-        keyword: str,
-        pages: int = 1,
-        sort_type: int = 0,
-        publish_time: int = 0,
-        duration: int = 0,
-        search_range: int = 0,
-        content_type: int = 0,
-        douyin_user_fans: int = 0,
-        douyin_user_type: int = 0,
-    ) -> Union["BaseModel", str]:
-        try:
-            match channel:
-                case 0:
-                    return GeneralSearch(
-                        keyword=keyword,
-                        pages=pages,
-                        sort_type=sort_type,
-                        publish_time=publish_time,
-                        duration=duration,
-                        search_range=search_range,
-                        content_type=content_type,
-                    )
-                case 1:
-                    return VideoSearch(
-                        keyword=keyword,
-                        pages=pages,
-                        sort_type=sort_type,
-                        publish_time=publish_time,
-                        duration=duration,
-                        search_range=search_range,
-                    )
-                case 2:
-                    return UserSearch(
-                        keyword=keyword,
-                        pages=pages,
-                        douyin_user_fans=douyin_user_fans,
-                        douyin_user_type=douyin_user_type,
-                    )
-                case _:
-                    raise DownloaderError
-        except ValidationError as e:
-            return repr(e)
-
-    async def _search_interactive_general(
-        self,
-        index=0,
-    ):
-        while criteria := self._enter_search_criteria(Search.search_criteria[index]):
-            criteria = self.fill_search_criteria(criteria)
-            if isinstance(
-                model := self.generate_model(
-                    index,
-                    *criteria,
-                ),
-                str,
-            ):
-                self.logger.warning(model)
-                continue
-            self.logger.info(f"搜索参数: {model.model_dump()}", False)
-            if isinstance(
-                r := await self.deal_search_data(
-                    model,
-                ),
-                list,
-            ) and not any(r):
-                self.logger.warning(_("搜索结果为空"))
-
-    async def _search_interactive_video(self):
-        await self._search_interactive_general(
-            1,
-        )
-
-    async def _search_interactive_user(self):
-        await self._search_interactive_general(
-            2,
-        )
-
-    @staticmethod
-    def _generate_search_name(
-        model: "BaseModel",
-    ) -> str:
-        name = [
-            _("搜索数据"),
-            f"{datetime.now():%Y_%m_%d_%H_%M_%S}",
-            Search.search_params[model.channel].note,
-        ]
-        match model.channel:
-            case 0:
-                name.extend(
-                    [
-                        model.keyword,
-                        Search.sort_type_help[model.sort_type],
-                        Search.publish_time_help[model.publish_time],
-                        Search.duration_help[model.duration],
-                        Search.search_range_help[model.search_range],
-                        Search.content_type_help[model.content_type],
-                    ]
-                )
-            case 1:
-                name.extend(
-                    [
-                        model.keyword,
-                        Search.sort_type_help[model.sort_type],
-                        Search.publish_time_help[model.publish_time],
-                        Search.duration_help[model.duration],
-                        Search.search_range_help[model.search_range],
-                    ]
-                )
-            case 2:
-                name.extend(
-                    [
-                        model.keyword,
-                        Search.douyin_user_fans_help[model.douyin_user_fans],
-                        Search.douyin_user_type_help[model.douyin_user_type],
-                    ]
-                )
-        return "_".join(name)
-
-    async def deal_search_data(
-        self,
-        model: "BaseModel",
-        source=False,
-    ):
-        data = await Search(
-            self.parameter,
-            **model.model_dump(),
-        ).run()
-        if len(data) != 1 and not any(data):
-            return None
-        if source or not any(data):
-            return data
-        root, params, logger = self.record.run(
-            self.parameter,
-            type_=Search.search_data_field[model.channel],
-        )
-        name = self._generate_search_name(
-            model,
-        )
-        async with logger(root, name=name, console=self.console, **params) as logger:
-            search_data = await self.extractor.run(
-                data,
-                logger,
-                type_="search",
-                tab=model.channel,
-            )
-            self.logger.info(_("搜索数据已保存至 {name}").format(name=name))
-        return search_data
-
-    @check_storage_format
-    async def hot_interactive(
-        self,
-        *args,
-    ):
-        await self._deal_hot_data()
-        self.logger.info(_("已退出采集抖音热榜数据(抖音)模式"))
-
-    async def _deal_hot_data(
-        self,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-    ):
-        time_, board = await Hot(
-            self.parameter,
-            cookie,
-            proxy,
-        ).run()
-        if not any(board):
-            return None, None
-        if source:
-            return time_, [{Hot.board_params[i].name: j} for i, j in board]
-        root, params, logger = self.record.run(self.parameter, type_="hot")
-        data = []
-        for i, j in board:
-            name = _("热榜数据_{time}_{name}").format(
-                time=time_, name=Hot.board_params[i].name
-            )
-            async with logger(
-                root, name=name, console=self.console, **params
-            ) as record:
-                data.append(
-                    {
-                        Hot.board_params[i].name: await self.extractor.run(
-                            j, record, type_="hot"
-                        )
-                    }
-                )
-        self.logger.info(
-            _("热榜数据已储存至: 热榜数据_{time} + 榜单类型").format(time=time_)
-        )
-        return time_, data
-
-    @check_cookie_state(tiktok=False)
-    async def collection_interactive(
-        self,
-        *args,
-    ):
-        if sec_user_id := await self.__check_owner_url():
-            start = time()
-            await self._deal_collection_data(
-                sec_user_id,
-            )
-            self._time_statistics(start)
-        self.logger.info(_("已退出批量下载收藏作品(抖音)模式"))
-
-    @check_cookie_state(tiktok=False)
-    async def collects_interactive(
-        self,
-        select="",
-        key: str = "name",
-    ):
-        if c := await self.__get_collects_list(
-            select=select,
-            key=key,
-        ):
-            start = time()
-            for i in c:
-                await self._deal_collects_data(
-                    i[key],
-                    i["id"],
-                )
-            self._time_statistics(start)
-        else:
-            self.logger.info(_("已退出批量下载收藏夹作品(抖音)模式"))
-
-    async def __get_collects_list(
-        self,
-        cookie: str = None,
-        proxy: str | dict = None,
-        # api=False,
-        source=False,
-        select="",
-        key: str = "name",
-        *args,
-        **kwargs,
-    ):
-        collects = await Collects(
-            self.parameter,
-            cookie,
-            proxy,
-        ).run()
-        if not any(collects):
-            return None
-        if source:
-            return collects
-        data = self.extractor.extract_collects_info(collects)
-        return self.__input_download_index(
-            data,
-            _("收藏夹"),
-            select,
-            key,
-        )
-
-    async def __check_owner_url(
-        self,
-        tiktok=False,
-    ):
-        if sec_user_id := await self.check_sec_user_id(self.owner.url):
-            return sec_user_id
-        # 没填过自己的主页链接（或填的链接取不到账号）时，不再直接退出，
-        # 而是在这里让用户粘贴一次，校验通过后自动保存到配置文件，
-        # 以后进收藏下载就不用再填了。
-        self.console.print(
-            _(
-                "下载收藏需要你自己的抖音主页链接，现在还没设置好。\n"
-                "获取方法：打开抖音 App（用下载东西的那个号）→ 我 → 右上角分享 → 复制链接。"
-            ),
-        )
-        while True:
-            url = self.console.input(
-                _("请粘贴你自己的抖音主页链接（直接回车取消）："),
-            ).strip()
-            if not url or url.upper() == "Q":
-                self.logger.info(_("已取消下载收藏。"))
-                return ""
-            if sec_user_id := await self.check_sec_user_id(url):
-                self.__save_owner_url(url)
-                return sec_user_id
-            self.logger.warning(
-                _("这个链接取不到账号信息，请确认是自己的抖音主页链接，再粘贴一次。"),
-            )
-
-    def __save_owner_url(self, url: str) -> None:
-        data = self.settings.read()
-        owner = dict(data.get("owner_url") or {})
-        owner["url"] = url
-        data["owner_url"] = owner
-        self.settings.update(data)
-        self.owner.url = url
-        self.logger.info(_("已把你的主页链接保存到配置文件，下次不用再填。"))
-
-    @check_cookie_state(tiktok=False)
-    async def collection_music_interactive(
-        self,
-        *args,
-    ):
-        start = time()
-        if data := await self.__handle_collection_music(
-            *args,
-        ):
-            data = await self.extractor.run(
-                data,
-                None,
-                "music",
-            )
-            await self.downloader.run(
-                data,
-                type_="music",
-            )
-        self._time_statistics(start)
-        self.logger.info(_("已退出批量下载收藏音乐(抖音)模式"))
-
-    def _time_statistics(
-        self,
-        start: float,
-    ):
-        time_ = time() - start
-        self.logger.info(
-            _("程序运行耗时 {minutes} 分钟 {seconds} 秒").format(
-                minutes=int(time_ // 60), seconds=int(time_ % 60)
-            )
-        )
-
-    async def __handle_collection_music(
-        self,
-        cookie: str = None,
-        proxy: str = None,
-        *args,
-        **kwargs,
-    ):
-        data = await CollectsMusic(
-            self.parameter,
-            cookie,
-            proxy,
-            *args,
-            **kwargs,
-        ).run()
-        return data if any(data) else None
-
-    async def _deal_collection_data(
-        self,
-        sec_user_id: str,
-        api=False,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-        tiktok=False,
-    ):
-        self.logger.info(_("开始获取收藏数据"))
-        if not (
-            info := await self.get_user_info_data(
-                tiktok,
-                cookie,
-                proxy,
-                sec_user_id=sec_user_id,
-            )
-        ):
-            self.logger.warning(
-                _("{sec_user_id} 获取账号信息失败").format(sec_user_id=sec_user_id)
-            )
-            return
-        collection = await Collection(
-            self.parameter,
-            cookie,
-            proxy,
-            sec_user_id,
-        ).run()
-        if not any(collection):
-            return None
-        if source:
-            return collection
-        await self._batch_process_detail(
-            collection,
-            api,
-            tiktok=tiktok,
-            mode="collection",
-            mark=self.owner.mark,
-            user_id=sec_user_id,
-            info=info,
-        )
-
-    async def _deal_collects_data(
-        self,
-        name: str,
-        id_: str,
-        api=False,
-        source=False,
-        cookie: str = None,
-        proxy: str = None,
-        tiktok=False,
-    ):
-        self.logger.info(_("开始获取收藏夹数据"))
-        data = await CollectsDetail(
-            self.parameter,
-            cookie,
-            proxy,
-            id_,
-        ).run()
-        if not any(data):
-            return None
-        if source:
-            return data
-        await self._batch_process_detail(
-            data,
-            mode="collects",
-            collect_id=id_,
-            collect_name=name,
-            api=api,
-            tiktok=tiktok,
-        )
-
-    async def hashtag_interactive(
-        self,
-        cookie: str = None,
-        proxy: str = None,
-        *args,
-        **kwargs,
-    ):
-        await HashTag(
-            self.parameter,
-            cookie,
-            proxy,
-        ).run()
-
-    async def handle_detail_unofficial(
-        self,
-        ids: list[str],
-        *args,
-        **kwargs,
-    ):
-        extractor = DetailTikTokExtractor(self.parameter)
-        for i in ids:
-            if data := await DetailTikTokUnofficial(
-                self.parameter,
-                detail_id=i,
-            ).run():
-                if data := extractor.run(data):
-                    await self.downloader.run([data], "detail", tiktok=True)
-
-    async def run(self, run_command: list):
-        self.run_command = run_command
-        if len(self.__function) == 1:
-            # 主版只剩批量下载账号：直接进保存账号列表，
-            # 不再留一层只有一个选项的子菜单
-            await self.__function[0][1](safe_pop(self.run_command))
-            return
-        while self.running:
-            if not (select := safe_pop(self.run_command)):
-                select = choose(
-                    _("请选择采集功能"),
-                    [i for i, __ in self.__function],
-                    self.console,
-                    (11,),
-                )
-            if select in {
-                "Q",
-                "q",
-            }:
-                self.running = False
-            try:
-                n = int(select) - 1
-            except ValueError:
-                break
-            if n in range(len(self.__function)):
-                await self.__function[n][1](safe_pop(self.run_command))
