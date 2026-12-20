@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""程序文件放哪：与界面点击版共用桌面「抖音下载器点击版」文件夹。
+"""程序文件放哪：默认 D 盘「抖音下载器点击版」文件夹。
 
 不管 exe 放在哪，Volume（设置含 Cookie 与保存账号、下载记录、
-缓存、默认下载）永远用桌面上这一个文件夹，和界面版同一份：
-界面版存的主播命令行版打开就能点，哪边下过的另一边自动跳过。
-桌面位置先问 Windows 本身（桌面可能被 OneDrive 重定向），
-问不到再退到用户目录下的 Desktop，再不行才退回 exe 旁边，
-保证打得开。
+缓存、默认下载）默认用 D:\\抖音下载器点击版 这一个文件夹。
+用户把桌面旧文件夹整个移到 D 盘，程序就认 D 盘那份旧的，
+Cookie、保存账号、下载记录都接着用。D 盘还没有这个文件夹、
+桌面有旧的时，第一次运行把桌面旧文件夹复制一份到 D 盘
+（原件不删）；没有 D 盘或 D 盘写不了时退回桌面旧位置，
+再不行退回 exe 旁边，保证打得开。
 
 共用语义：共享文件夹已有设置时直接用，绝不覆盖、绝不重置。
 只有共享设置的 Cookie 缺失/残缺（没有 sessionid_ss 登录标记）
@@ -19,6 +20,7 @@
 
 import json
 import os
+import shutil
 import re
 import sys
 from pathlib import Path
@@ -38,12 +40,13 @@ def app_home(
     desktop: Path | None = None,
     user_home: Path | None = None,
     environ: dict | None = None,
+    d_drive: Path | None = None,
 ) -> Path:
-    """共享家目录：桌面「抖音下载器点击版」文件夹。
+    """家目录：默认 D:\\抖音下载器点击版，没有 D 盘退回桌面。
 
-    exe_dir / desktop / user_home / environ 可注入（测试用）；
-    不传时按真实 exe 位置和 Windows 真桌面解析。源码直接跑
-    时返回仓库根目录。
+    exe_dir / desktop / user_home / environ / d_drive 可注入
+    （测试用）；不传时按真实 exe 位置、D 盘和 Windows 真桌面
+    解析。源码直接跑时返回仓库根目录。
     """
     global _cached_home
     injected = (
@@ -51,6 +54,7 @@ def app_home(
         or desktop is not None
         or user_home is not None
         or environ is not None
+        or d_drive is not None
     )
     if not injected:
         if not getattr(sys, "frozen", False):
@@ -63,20 +67,44 @@ def app_home(
         desktop, user_home, environ, injected
     )
 
-    # 已有共享文件夹优先（界面版先建的那个就是它），按桌面
-    # 可信顺序找；都没有才新建，真实存在的桌面优先建，
-    # 免得文件夹建到没人看得见的地方。
+    # D 盘优先：用户把旧文件夹移到 D 盘就认那份；D 盘还没有、
+    # 桌面有旧的，第一次运行复制一份过去（原件不删），
+    # 免得 Cookie、保存账号、下载记录找不回来。
+    if d_drive is None and not injected and sys.platform == "win32":
+        d_drive = Path("D:/")
+    d_home = None
+    if d_drive is not None and Path(d_drive).is_dir():
+        d_home = Path(d_drive) / APP_FOLDER_NAME
+        if not d_home.is_dir():
+            for desktop_dir in desktop_candidates:
+                old_home = desktop_dir / APP_FOLDER_NAME
+                if old_home.is_dir():
+                    try:
+                        shutil.copytree(old_home, d_home)
+                    except OSError:
+                        pass
+                    break
     ordered_desktops = [d for d in desktop_candidates if d.is_dir()] + [
         d for d in desktop_candidates if not d.is_dir()
     ]
-    candidates = [d / APP_FOLDER_NAME for d in ordered_desktops]
-    # 桌面拿不到/建不了时的老办法：exe 旁边的「抖音下载器点击版」，
+    desktop_homes = [d / APP_FOLDER_NAME for d in ordered_desktops]
+    # 没有 D 盘时的老办法：桌面旧位置，再不行 exe 旁边，
     # exe 本身就在这个文件夹里就用它自己。
-    candidates.append(
+    exe_home = (
         exe_dir if exe_dir.name == APP_FOLDER_NAME else exe_dir / APP_FOLDER_NAME
     )
-    existing = [c for c in candidates if c.is_dir()]
-    for home in existing + [c for c in candidates if c not in existing]:
+    candidates = []
+    if d_home is not None:
+        candidates.append(d_home)
+    candidates += [c for c in desktop_homes if c.is_dir()]
+    candidates += [c for c in desktop_homes if c.parent.is_dir()]
+    candidates.append(exe_home)
+    candidates += [c for c in desktop_homes if not c.parent.is_dir()]
+    seen_candidates = []
+    for candidate in candidates:
+        if candidate not in seen_candidates:
+            seen_candidates.append(candidate)
+    for home in seen_candidates:
         try:
             home.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -241,7 +269,12 @@ def _fill_missing_cookie(
     if not missing:
         return
     sources = [exe_dir / "Volume" / "settings.json"] + [
-        d / "Volume" / "settings.json" for d in desktop_candidates
+        source
+        for d in desktop_candidates
+        for source in (
+            d / APP_FOLDER_NAME / "Volume" / "settings.json",
+            d / "Volume" / "settings.json",
+        )
     ]
     try:
         target_resolved = target.resolve()
