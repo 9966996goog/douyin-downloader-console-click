@@ -156,3 +156,80 @@ def test_unreadable_shared_settings_not_touched(tmp_path):
     write_settings(exe_dir / "Volume", {"cookie": FAKE_COOKIE})
     app_home(exe_dir=exe_dir, desktop=desktop, environ={})
     assert settings.read_text(encoding="utf-8") == "{不是JSON"
+
+
+def test_d_drive_old_folder_wins_over_desktop(tmp_path):
+    # 用户把桌面旧文件夹整个移到 D 盘：认 D 盘那份旧的
+    desktop = tmp_path / "Desktop"
+    write_settings(
+        desktop / APP_FOLDER_NAME / "Volume",
+        {"cookie": "sessionid_ss=desktop-value"},
+    )
+    d_drive = tmp_path / "D"
+    d_home = d_drive / APP_FOLDER_NAME
+    settings = write_settings(
+        d_home / "Volume",
+        {
+            "cookie": FAKE_COOKIE,
+            "accounts_urls": [
+                {"mark": "甲", "url": "https://www.douyin.com/user/AAA",
+                 "tab": "post", "earliest": "", "latest": "", "enable": True}
+            ],
+        },
+    )
+    before = settings.read_bytes()
+    exe_dir = tmp_path / "Downloads"
+    exe_dir.mkdir()
+    home = app_home(
+        exe_dir=exe_dir, desktop=desktop, environ={}, d_drive=d_drive
+    )
+    assert home == d_home
+    assert settings.read_bytes() == before
+
+
+def test_d_drive_default_created_when_no_old_folder(tmp_path):
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+    d_drive = tmp_path / "D"
+    d_drive.mkdir()
+    exe_dir = tmp_path / "Downloads"
+    exe_dir.mkdir()
+    home = app_home(
+        exe_dir=exe_dir, desktop=desktop, environ={}, d_drive=d_drive
+    )
+    assert home == d_drive / APP_FOLDER_NAME
+    assert home.is_dir()
+    assert not (desktop / APP_FOLDER_NAME).exists()
+
+
+def test_desktop_old_folder_copied_to_d_drive_first_run(tmp_path):
+    # 还没移：第一次运行把桌面旧文件夹复制到 D 盘，原件不删
+    desktop = tmp_path / "Desktop"
+    write_settings(
+        desktop / APP_FOLDER_NAME / "Volume", {"cookie": FAKE_COOKIE}
+    )
+    d_drive = tmp_path / "D"
+    d_drive.mkdir()
+    exe_dir = tmp_path / "Downloads"
+    exe_dir.mkdir()
+    home = app_home(
+        exe_dir=exe_dir, desktop=desktop, environ={}, d_drive=d_drive
+    )
+    assert home == d_drive / APP_FOLDER_NAME
+    data = read_settings(home / "Volume" / "settings.json")
+    assert data == {"cookie": FAKE_COOKIE}
+    assert (desktop / APP_FOLDER_NAME / "Volume" / "settings.json").exists()
+
+
+def test_no_d_drive_falls_back_to_desktop(tmp_path):
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+    exe_dir = tmp_path / "Downloads"
+    exe_dir.mkdir()
+    home = app_home(
+        exe_dir=exe_dir,
+        desktop=desktop,
+        environ={},
+        d_drive=tmp_path / "不存在的D盘",
+    )
+    assert home == desktop / APP_FOLDER_NAME
